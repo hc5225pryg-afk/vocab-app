@@ -1,98 +1,103 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import { getWordVisual } from '../utils/wordImages';
 
 /**
- * 單字圖卡 — 用精美 emoji + 漸層背景，不需要網路
- * 每個分類有獨特的配色方案
+ * 單字圖片元件
+ * 使用 Lorem Flickr 免費圖庫 — 根據單字關鍵字顯示真實照片
+ * 無 API Key、無使用限制、不會過期
+ * 載入失敗時顯示精美 emoji 備用圖
  */
 
-const CATEGORY_STYLES = {
-  office:        { bg: '#dbeafe', accent: '#3b82f6', dark: '#1e3a5f' },
-  meeting:       { bg: '#e0e7ff', accent: '#6366f1', dark: '#312e81' },
-  finance:       { bg: '#d1fae5', accent: '#10b981', dark: '#064e3b' },
-  travel:        { bg: '#cffafe', accent: '#06b6d4', dark: '#164e63' },
-  hr:            { bg: '#ede9fe', accent: '#8b5cf6', dark: '#4c1d95' },
-  marketing:     { bg: '#fce7f3', accent: '#ec4899', dark: '#831843' },
-  legal:         { bg: '#fee2e2', accent: '#ef4444', dark: '#7f1d1d' },
-  document:      { bg: '#fef3c7', accent: '#f59e0b', dark: '#78350f' },
-  communication: { bg: '#d1fae5', accent: '#34d399', dark: '#065f46' },
-  technology:    { bg: '#e0f2fe', accent: '#0ea5e9', dark: '#0c4a6e' },
-  shipping:      { bg: '#ffedd5', accent: '#f97316', dark: '#7c2d12' },
-  manufacture:   { bg: '#f3e8ff', accent: '#a855f7', dark: '#581c87' },
-  time:          { bg: '#ffe4e6', accent: '#fb7185', dark: '#881337' },
-  money:         { bg: '#d1fae5', accent: '#10b981', dark: '#064e3b' },
-  people:        { bg: '#ede9fe', accent: '#8b5cf6', dark: '#4c1d95' },
-  place:         { bg: '#fed7aa', accent: '#f97316', dark: '#7c2d12' },
-  general:       { bg: '#e0e7ff', accent: '#6366f1', dark: '#312e81' },
+const CATEGORY_BG = {
+  office: '#dbeafe', meeting: '#e0e7ff', finance: '#d1fae5',
+  travel: '#cffafe', hr: '#ede9fe', marketing: '#fce7f3',
+  legal: '#fee2e2', document: '#fef3c7', communication: '#d1fae5',
+  technology: '#e0f2fe', shipping: '#ffedd5', manufacture: '#f3e8ff',
+  time: '#ffe4e6', money: '#d1fae5', people: '#ede9fe',
+  place: '#fed7aa', general: '#e0e7ff',
 };
 
 export default function WordImage({ word, meaning, height = 220 }) {
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState(false);
   const visual = getWordVisual(word);
-  const catStyle = CATEGORY_STYLES[visual.category] || CATEGORY_STYLES.general;
+  const bgColor = CATEGORY_BG[visual.category] || '#e0e7ff';
 
-  return (
-    <View style={[styles.container, { height, backgroundColor: catStyle.bg }]}>
-      {/* 裝飾圓形 */}
-      <View style={[styles.circle1, { backgroundColor: catStyle.accent + '20' }]} />
-      <View style={[styles.circle2, { backgroundColor: catStyle.accent + '15' }]} />
-      <View style={[styles.circle3, { backgroundColor: catStyle.accent + '10' }]} />
+  // Lorem Flickr: 用單字當關鍵字取得真實照片
+  // lock 參數確保同一個單字每次顯示同一張圖
+  const lockId = word.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
+  const imgUrl = `https://loremflickr.com/640/400/${encodeURIComponent(word)}?lock=${lockId}`;
 
-      {/* 主要 Emoji */}
-      <Text style={styles.emoji}>{visual.emoji}</Text>
-
-      {/* 分類標籤 */}
-      <View style={[styles.labelBg, { backgroundColor: catStyle.accent + '25' }]}>
-        <Text style={[styles.labelText, { color: catStyle.dark }]}>{visual.label}</Text>
+  // 備用圖（emoji + 漸層背景）
+  if (error) {
+    return (
+      <View style={[styles.fallback, { height, backgroundColor: bgColor }]}>
+        <View style={[styles.circle1, { backgroundColor: visual.color + '20' }]} />
+        <View style={[styles.circle2, { backgroundColor: visual.color + '15' }]} />
+        <Text style={styles.emoji}>{visual.emoji}</Text>
+        <Text style={styles.label}>{visual.label}</Text>
       </View>
+    );
+  }
+
+  if (Platform.OS === 'web') {
+    return (
+      <View style={[styles.container, { height }]}>
+        {!loaded && (
+          <View style={[styles.loading, { height, backgroundColor: bgColor }]}>
+            <Text style={styles.loadingEmoji}>{visual.emoji}</Text>
+          </View>
+        )}
+        <img
+          src={imgUrl}
+          alt={word}
+          style={{
+            width: '100%',
+            height: height,
+            objectFit: 'cover',
+            display: loaded ? 'block' : 'none',
+          }}
+          onLoad={() => setLoaded(true)}
+          onError={() => setError(true)}
+        />
+      </View>
+    );
+  }
+
+  // Native
+  const { Image } = require('react-native');
+  return (
+    <View style={[styles.container, { height }]}>
+      {!loaded && (
+        <View style={[styles.loading, { height, backgroundColor: bgColor }]}>
+          <Text style={styles.loadingEmoji}>{visual.emoji}</Text>
+        </View>
+      )}
+      <Image
+        source={{ uri: imgUrl }}
+        style={{ width: '100%', height, opacity: loaded ? 1 : 0 }}
+        onLoad={() => setLoaded(true)}
+        onError={() => setError(true)}
+        resizeMode="cover"
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    width: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
-    overflow: 'hidden',
-    position: 'relative',
+  container: { width: '100%', overflow: 'hidden', backgroundColor: '#e8e8e8' },
+  loading: {
+    position: 'absolute', top: 0, left: 0, right: 0,
+    justifyContent: 'center', alignItems: 'center', zIndex: 1,
   },
-  // 裝飾圓形背景
-  circle1: {
-    position: 'absolute',
-    width: 200,
-    height: 200,
-    borderRadius: 100,
-    top: -40,
-    right: -40,
+  loadingEmoji: { fontSize: 48 },
+  fallback: {
+    width: '100%', justifyContent: 'center', alignItems: 'center',
+    overflow: 'hidden', position: 'relative',
   },
-  circle2: {
-    position: 'absolute',
-    width: 150,
-    height: 150,
-    borderRadius: 75,
-    bottom: -30,
-    left: -30,
-  },
-  circle3: {
-    position: 'absolute',
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-    top: 20,
-    left: 40,
-  },
-  emoji: {
-    fontSize: 80,
-    marginBottom: 8,
-  },
-  labelBg: {
-    paddingHorizontal: 14,
-    paddingVertical: 5,
-    borderRadius: 20,
-  },
-  labelText: {
-    fontSize: 13,
-    fontWeight: '600',
-  },
+  circle1: { position: 'absolute', width: 180, height: 180, borderRadius: 90, top: -30, right: -30 },
+  circle2: { position: 'absolute', width: 120, height: 120, borderRadius: 60, bottom: -20, left: -20 },
+  emoji: { fontSize: 72, marginBottom: 6 },
+  label: { fontSize: 14, color: '#666', fontWeight: '500' },
 });
