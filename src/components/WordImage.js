@@ -1,86 +1,71 @@
 import React, { useState } from 'react';
-import { View, Image, Text, StyleSheet, ActivityIndicator } from 'react-native';
-import { COLORS, SPACING, RADIUS } from '../styles/theme';
+import { View, Image, Text, StyleSheet, Platform, Dimensions } from 'react-native';
 import { getWordVisual } from '../utils/wordImages';
 
-/**
- * 單字圖片元件
- * 使用 Pollinations AI 免費生成與單字相關的圖片
- * 載入中或失敗時顯示 emoji 備用圖示
- */
-export default function WordImage({ word, meaning, size = 140 }) {
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
+/**
+ * 單字圖片元件 — 自適應寬度，固定比例
+ */
+export default function WordImage({ word, meaning, height = 220 }) {
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState(false);
   const visual = getWordVisual(word);
 
-  // 用英文單字建立圖片提示詞，生成簡潔的圖解
   const prompt = encodeURIComponent(
-    `simple flat illustration of "${word}" (${meaning}), minimal clean icon style, centered, solid pastel background, no text, no letters`
+    `realistic scene of "${word}" meaning "${meaning}", cinematic, detailed, no text no letters`
   );
-  const imageUrl = `https://image.pollinations.ai/prompt/${prompt}?width=${size * 2}&height=${size * 2}&nologo=true&seed=${word.length * 7}`;
+  const imgUrl = `https://image.pollinations.ai/prompt/${prompt}?width=800&height=500&nologo=true&seed=${word.length * 13}`;
 
   if (error) {
-    // 備用：顯示大 emoji
     return (
-      <View
-        style={[
-          styles.emojiContainer,
-          {
-            width: size,
-            height: size,
-            borderRadius: size / 2,
-            backgroundColor: visual.color + '25',
-          },
-        ]}
-      >
-        <Text style={[styles.emoji, { fontSize: size * 0.45 }]}>
-          {visual.emoji}
-        </Text>
+      <View style={[styles.fallback, { height }]}>
+        <Text style={styles.fallbackEmoji}>{visual.emoji}</Text>
+        <Text style={styles.fallbackLabel}>{visual.label}</Text>
       </View>
     );
   }
 
+  // Web: 用原生 img 標籤確保正確顯示
+  if (Platform.OS === 'web') {
+    return (
+      <View style={[styles.container, { height }]}>
+        {!loaded && (
+          <View style={[styles.fallback, { height }]}>
+            <Text style={styles.fallbackEmoji}>{visual.emoji}</Text>
+            <Text style={styles.loadingText}>圖片載入中...</Text>
+          </View>
+        )}
+        <img
+          src={imgUrl}
+          alt={word}
+          style={{
+            width: '100%',
+            height: height,
+            objectFit: 'cover',
+            display: loaded ? 'block' : 'none',
+            borderRadius: 0,
+          }}
+          onLoad={() => setLoaded(true)}
+          onError={() => setError(true)}
+        />
+      </View>
+    );
+  }
+
+  // Native: 用 RN Image
   return (
-    <View
-      style={[
-        styles.imageContainer,
-        {
-          width: size,
-          height: size,
-          borderRadius: RADIUS.lg,
-          borderColor: visual.color + '40',
-        },
-      ]}
-    >
-      {loading && (
-        <View style={styles.loadingOverlay}>
-          <Text style={[styles.loadingEmoji, { fontSize: size * 0.3 }]}>
-            {visual.emoji}
-          </Text>
-          <ActivityIndicator
-            size="small"
-            color={visual.color}
-            style={styles.spinner}
-          />
+    <View style={[styles.container, { height }]}>
+      {!loaded && (
+        <View style={[styles.fallback, { height }]}>
+          <Text style={styles.fallbackEmoji}>{visual.emoji}</Text>
         </View>
       )}
       <Image
-        source={{ uri: imageUrl }}
-        style={[
-          styles.image,
-          {
-            width: size,
-            height: size,
-            borderRadius: RADIUS.lg,
-            opacity: loading ? 0 : 1,
-          },
-        ]}
-        onLoad={() => setLoading(false)}
-        onError={() => {
-          setLoading(false);
-          setError(true);
-        }}
+        source={{ uri: imgUrl }}
+        style={{ width: '100%', height, opacity: loaded ? 1 : 0 }}
+        onLoad={() => setLoaded(true)}
+        onError={() => setError(true)}
         resizeMode="cover"
       />
     </View>
@@ -88,33 +73,23 @@ export default function WordImage({ word, meaning, size = 140 }) {
 }
 
 const styles = StyleSheet.create({
-  imageContainer: {
+  container: {
+    width: '100%',
     overflow: 'hidden',
-    borderWidth: 2,
-    backgroundColor: COLORS.cardLight,
-    marginBottom: SPACING.md,
+    backgroundColor: '#e8e8e8',
+  },
+  fallback: {
+    width: '100%',
     justifyContent: 'center',
     alignItems: 'center',
-  },
-  image: {
+    backgroundColor: '#f0ebe3',
     position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 1,
   },
-  loadingOverlay: {
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  loadingEmoji: {
-    marginBottom: SPACING.xs,
-  },
-  spinner: {
-    marginTop: 4,
-  },
-  emojiContainer: {
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: SPACING.md,
-  },
-  emoji: {
-    textAlign: 'center',
-  },
+  fallbackEmoji: { fontSize: 56 },
+  fallbackLabel: { fontSize: 14, color: '#999', marginTop: 4 },
+  loadingText: { fontSize: 12, color: '#aaa', marginTop: 6 },
 });

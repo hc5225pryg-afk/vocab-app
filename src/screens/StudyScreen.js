@@ -6,11 +6,10 @@ import {
   TouchableOpacity,
   ScrollView,
   Dimensions,
-  Image,
-  ActivityIndicator,
 } from 'react-native';
 import { speak } from '../utils/speech';
 import { getWordVisual } from '../utils/wordImages';
+import WordImage from '../components/WordImage';
 import { COLORS } from '../styles/theme';
 import { saveProgress, getProgress, updateDailyStats } from '../utils/storage';
 import toeicWords from '../data/toeicWords';
@@ -252,27 +251,11 @@ export default function StudyScreen({ route }) {
         )}
 
         {/* AI 圖片 */}
-        <View style={styles.imageContainer}>
-          {!imgLoaded && !imgError && (
-            <View style={styles.imgPlaceholder}>
-              <Text style={{ fontSize: 48 }}>{visual?.emoji}</Text>
-              <ActivityIndicator size="small" color="#999" style={{ marginTop: 8 }} />
-            </View>
-          )}
-          {imgError ? (
-            <View style={styles.imgPlaceholder}>
-              <Text style={{ fontSize: 64 }}>{visual?.emoji}</Text>
-            </View>
-          ) : (
-            <Image
-              source={{ uri: imageUrl }}
-              style={[styles.cardImage, { opacity: imgLoaded ? 1 : 0 }]}
-              onLoad={() => setImgLoaded(true)}
-              onError={() => setImgError(true)}
-              resizeMode="cover"
-            />
-          )}
-        </View>
+        <WordImage
+          word={currentWord.word}
+          meaning={currentWord.meaning}
+          height={IMAGE_HEIGHT}
+        />
 
         {/* 文字內容 */}
         <ScrollView style={styles.cardBody} contentContainerStyle={styles.cardBodyContent}>
