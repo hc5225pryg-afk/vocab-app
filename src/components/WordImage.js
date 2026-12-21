@@ -1,73 +1,50 @@
-import React, { useState } from 'react';
-import { View, Image, Text, StyleSheet, Platform, Dimensions } from 'react-native';
+import React from 'react';
+import { View, Text, StyleSheet, Platform } from 'react-native';
 import { getWordVisual } from '../utils/wordImages';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
 /**
- * 單字圖片元件 — 自適應寬度，固定比例
+ * 單字圖卡 — 用精美 emoji + 漸層背景，不需要網路
+ * 每個分類有獨特的配色方案
  */
+
+const CATEGORY_STYLES = {
+  office:        { bg: '#dbeafe', accent: '#3b82f6', dark: '#1e3a5f' },
+  meeting:       { bg: '#e0e7ff', accent: '#6366f1', dark: '#312e81' },
+  finance:       { bg: '#d1fae5', accent: '#10b981', dark: '#064e3b' },
+  travel:        { bg: '#cffafe', accent: '#06b6d4', dark: '#164e63' },
+  hr:            { bg: '#ede9fe', accent: '#8b5cf6', dark: '#4c1d95' },
+  marketing:     { bg: '#fce7f3', accent: '#ec4899', dark: '#831843' },
+  legal:         { bg: '#fee2e2', accent: '#ef4444', dark: '#7f1d1d' },
+  document:      { bg: '#fef3c7', accent: '#f59e0b', dark: '#78350f' },
+  communication: { bg: '#d1fae5', accent: '#34d399', dark: '#065f46' },
+  technology:    { bg: '#e0f2fe', accent: '#0ea5e9', dark: '#0c4a6e' },
+  shipping:      { bg: '#ffedd5', accent: '#f97316', dark: '#7c2d12' },
+  manufacture:   { bg: '#f3e8ff', accent: '#a855f7', dark: '#581c87' },
+  time:          { bg: '#ffe4e6', accent: '#fb7185', dark: '#881337' },
+  money:         { bg: '#d1fae5', accent: '#10b981', dark: '#064e3b' },
+  people:        { bg: '#ede9fe', accent: '#8b5cf6', dark: '#4c1d95' },
+  place:         { bg: '#fed7aa', accent: '#f97316', dark: '#7c2d12' },
+  general:       { bg: '#e0e7ff', accent: '#6366f1', dark: '#312e81' },
+};
+
 export default function WordImage({ word, meaning, height = 220 }) {
-  const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState(false);
   const visual = getWordVisual(word);
+  const catStyle = CATEGORY_STYLES[visual.category] || CATEGORY_STYLES.general;
 
-  const prompt = encodeURIComponent(
-    `realistic scene of "${word}" meaning "${meaning}", cinematic, detailed, no text no letters`
-  );
-  const imgUrl = `https://image.pollinations.ai/prompt/${prompt}?width=800&height=500&nologo=true&seed=${word.length * 13}`;
-
-  if (error) {
-    return (
-      <View style={[styles.fallback, { height }]}>
-        <Text style={styles.fallbackEmoji}>{visual.emoji}</Text>
-        <Text style={styles.fallbackLabel}>{visual.label}</Text>
-      </View>
-    );
-  }
-
-  // Web: 用原生 img 標籤確保正確顯示
-  if (Platform.OS === 'web') {
-    return (
-      <View style={[styles.container, { height }]}>
-        {!loaded && (
-          <View style={[styles.fallback, { height }]}>
-            <Text style={styles.fallbackEmoji}>{visual.emoji}</Text>
-            <Text style={styles.loadingText}>圖片載入中...</Text>
-          </View>
-        )}
-        <img
-          src={imgUrl}
-          alt={word}
-          style={{
-            width: '100%',
-            height: height,
-            objectFit: 'cover',
-            display: loaded ? 'block' : 'none',
-            borderRadius: 0,
-          }}
-          onLoad={() => setLoaded(true)}
-          onError={() => setError(true)}
-        />
-      </View>
-    );
-  }
-
-  // Native: 用 RN Image
   return (
-    <View style={[styles.container, { height }]}>
-      {!loaded && (
-        <View style={[styles.fallback, { height }]}>
-          <Text style={styles.fallbackEmoji}>{visual.emoji}</Text>
-        </View>
-      )}
-      <Image
-        source={{ uri: imgUrl }}
-        style={{ width: '100%', height, opacity: loaded ? 1 : 0 }}
-        onLoad={() => setLoaded(true)}
-        onError={() => setError(true)}
-        resizeMode="cover"
-      />
+    <View style={[styles.container, { height, backgroundColor: catStyle.bg }]}>
+      {/* 裝飾圓形 */}
+      <View style={[styles.circle1, { backgroundColor: catStyle.accent + '20' }]} />
+      <View style={[styles.circle2, { backgroundColor: catStyle.accent + '15' }]} />
+      <View style={[styles.circle3, { backgroundColor: catStyle.accent + '10' }]} />
+
+      {/* 主要 Emoji */}
+      <Text style={styles.emoji}>{visual.emoji}</Text>
+
+      {/* 分類標籤 */}
+      <View style={[styles.labelBg, { backgroundColor: catStyle.accent + '25' }]}>
+        <Text style={[styles.labelText, { color: catStyle.dark }]}>{visual.label}</Text>
+      </View>
     </View>
   );
 }
@@ -75,21 +52,47 @@ export default function WordImage({ word, meaning, height = 220 }) {
 const styles = StyleSheet.create({
   container: {
     width: '100%',
-    overflow: 'hidden',
-    backgroundColor: '#e8e8e8',
-  },
-  fallback: {
-    width: '100%',
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: '#f0ebe3',
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 1,
+    overflow: 'hidden',
+    position: 'relative',
   },
-  fallbackEmoji: { fontSize: 56 },
-  fallbackLabel: { fontSize: 14, color: '#999', marginTop: 4 },
-  loadingText: { fontSize: 12, color: '#aaa', marginTop: 6 },
+  // 裝飾圓形背景
+  circle1: {
+    position: 'absolute',
+    width: 200,
+    height: 200,
+    borderRadius: 100,
+    top: -40,
+    right: -40,
+  },
+  circle2: {
+    position: 'absolute',
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    bottom: -30,
+    left: -30,
+  },
+  circle3: {
+    position: 'absolute',
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    top: 20,
+    left: 40,
+  },
+  emoji: {
+    fontSize: 80,
+    marginBottom: 8,
+  },
+  labelBg: {
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 20,
+  },
+  labelText: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
 });
