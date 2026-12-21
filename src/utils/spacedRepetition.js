@@ -1,20 +1,24 @@
-// 間隔重複演算法 (簡化版 SM-2)
-// 用於決定單字何時需要複習
+// 間隔重複演算法 — 7 天連續答對畢業制
+//
+// 規則：
+// 1. 標記「不熟」的單字 → 隔天出現復習
+// 2. 答對了 → 隔天還是出現（要連續答對 7 天才算記住）
+// 3. 連續 7 天都答對 → 畢業，不再出現在每日復習
+// 4. 中途答錯 → 連續天數歸零，重新算 7 天
+// 5. 畢業後 30 天會進入「月度總複習」再跑一次
+
+const MASTERY_DAYS = 7; // 連續答對幾天算畢業
 
 /**
- * 複習間隔天數對照表
- * 答錯 → 明天複習
- * 答對第 1 次 → 3 天後
- * 答對第 2 次 → 7 天後
- * 答對第 3 次 → 14 天後
- * 答對第 4 次 → 30 天後
- * 答對第 5 次以上 → 60 天後
+ * 取得今日日期字串（YYYY-MM-DD）
  */
-const INTERVALS = [1, 3, 7, 14, 30, 60];
+const getTodayStr = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 /**
- * 取得目前日期（午夜零時），用於日期比較
- * @returns {Date}
+ * 取得今日零時 Date
  */
 const getToday = () => {
   const now = new Date();
@@ -23,10 +27,7 @@ const getToday = () => {
 };
 
 /**
- * 在指定日期上加上天數
- * @param {Date|string|number} baseDate - 基準日期
- * @param {number} days - 要加的天數
- * @returns {string} ISO 日期字串
+ * 加天數
  */
 const addDays = (baseDate, days) => {
   const date = new Date(baseDate);
@@ -35,10 +36,7 @@ const addDays = (baseDate, days) => {
 };
 
 /**
- * 計算兩個日期之間的天數差
- * @param {Date|string} date1
- * @param {Date|string} date2
- * @returns {number}
+ * 兩日期間隔天數
  */
 const daysBetween = (date1, date2) => {
   const d1 = new Date(date1);
@@ -49,130 +47,131 @@ const daysBetween = (date1, date2) => {
 };
 
 /**
- * 根據作答結果計算下次複習日期
+ * 根據作答結果計算下次複習
  *
- * @param {Object} wordStatus - 單字狀態
- * @param {boolean} wordStatus.known - 是否已標記為「認識」
- * @param {string|null} wordStatus.lastSeen - 上次複習時間 (ISO string)
- * @param {number} wordStatus.reviewCount - 連續答對次數
- * @param {string|null} wordStatus.nextReview - 下次複習日期 (ISO string)
+ * wordStatus: { known, lastSeen, reviewCount, nextReview, streak, masteredDate }
+ *   - streak: 連續答對天數（0~7）
+ *   - masteredDate: 畢業日期（連續7天答對後設定）
+ *
+ * @param {Object} wordStatus
  * @param {boolean} correct - 本次是否答對
- * @returns {Object} 更新後的狀態 { known, lastSeen, reviewCount, nextReview }
+ * @returns {Object} 更新後的狀態
  */
 export const calculateNextReview = (wordStatus, correct) => {
   const now = new Date().toISOString();
+  const todayStr = getTodayStr();
+  const lastAnswerDate = wordStatus.lastAnswerDate || '';
+
+  // 判斷是否是今天第一次作答（同一天多次作答只算一天）
+  const isNewDay = lastAnswerDate !== todayStr;
 
   if (!correct) {
-    // 答錯：重設連續答對次數，明天再複習
+    // 答錯：streak 歸零，明天再來
     return {
       known: false,
       lastSeen: now,
-      reviewCount: 0,
-      nextReview: addDays(new Date(), INTERVALS[0]), // 明天
+      lastAnswerDate: todayStr,
+      reviewCount: (wordStatus.reviewCount || 0) + 1,
+      streak: 0,
+      masteredDate: null,
+      nextReview: addDays(new Date(), 1), // 明天
     };
   }
 
-  // 答對：增加連續答對次數，根據次數決定下次間隔
-  const newReviewCount = (wordStatus.reviewCount || 0) + 1;
-  const intervalIndex = Math.min(newReviewCount, INTERVALS.length - 1);
-  const intervalDays = INTERVALS[intervalIndex];
+  // 答對
+  const currentStreak = wordStatus.streak || 0;
+  const newStreak = isNewDay ? currentStreak + 1 : currentStreak;
 
+  if (newStreak >= MASTERY_DAYS) {
+    // 🎉 連續 7 天答對，畢業！
+    return {
+      known: true,
+      lastSeen: now,
+      lastAnswerDate: todayStr,
+      reviewCount: (wordStatus.reviewCount || 0) + 1,
+      streak: newStreak,
+      masteredDate: now, // 記錄畢業日
+      nextReview: null,  // 不再排入每日復習
+    };
+  }
+
+  // 還沒到 7 天，明天繼續
   return {
     known: true,
     lastSeen: now,
-    reviewCount: newReviewCount,
-    nextReview: addDays(new Date(), intervalDays),
+    lastAnswerDate: todayStr,
+    reviewCount: (wordStatus.reviewCount || 0) + 1,
+    streak: newStreak,
+    masteredDate: null,
+    nextReview: addDays(new Date(), 1), // 明天繼續
   };
 };
 
 /**
- * 檢查單字是否需要今天複習
- *
- * @param {Object} wordStatus - 單字狀態
- * @param {string|null} wordStatus.nextReview - 下次複習日期 (ISO string)
- * @returns {boolean} 是否需要今天複習
+ * 是否需要今天復習
+ * - 有 nextReview 且 <= 今天 → 要復習
+ * - 已畢業（masteredDate 不為 null）→ 不需要
  */
 export const isWordDueForReview = (wordStatus) => {
-  if (!wordStatus || !wordStatus.nextReview) {
-    // 從未學過的單字，需要複習
-    return true;
+  if (!wordStatus) return false;
+
+  // 已畢業的不用每日復習
+  if (wordStatus.masteredDate) return false;
+
+  // 有排定復習日期
+  if (wordStatus.nextReview) {
+    const today = getToday();
+    const reviewDate = new Date(wordStatus.nextReview);
+    reviewDate.setHours(0, 0, 0, 0);
+    return reviewDate <= today;
   }
 
-  const today = getToday();
-  const reviewDate = new Date(wordStatus.nextReview);
-  reviewDate.setHours(0, 0, 0, 0);
+  // 標記為不熟但沒有 nextReview（舊資料相容）
+  if (wordStatus.known === false) return true;
 
-  return reviewDate <= today;
+  return false;
 };
 
 /**
- * 檢查單字是否需要月度複習
- * 條件：30 天以上未見，且曾被標記為「不認識」
- *
- * @param {Object} wordStatus - 單字狀態
- * @param {boolean} wordStatus.known - 是否認識
- * @param {string|null} wordStatus.lastSeen - 上次看到的時間
- * @returns {boolean} 是否需要月度複習
+ * 是否需要月度總複習
+ * 條件：已畢業超過 30 天
  */
 export const isWordDueForMonthlyReview = (wordStatus) => {
-  if (!wordStatus || !wordStatus.lastSeen) {
-    return false;
-  }
-
-  // 必須曾被標記為不認識
-  if (wordStatus.known === true) {
-    return false;
-  }
+  if (!wordStatus || !wordStatus.masteredDate) return false;
 
   const today = getToday();
-  const lastSeen = new Date(wordStatus.lastSeen);
-  const daysSinceLastSeen = daysBetween(lastSeen, today);
+  const mastered = new Date(wordStatus.masteredDate);
+  const daysSinceMastered = daysBetween(mastered, today);
 
-  return daysSinceLastSeen >= 30;
+  return daysSinceMastered >= 30;
 };
 
 /**
- * 取得單字的複習優先度分數（越高越需要優先複習）
- *
- * 優先度計算考量：
- * 1. 逾期天數（越久越優先）
- * 2. 連續答對次數（越少越優先）
- * 3. 是否不認識（不認識的優先）
- *
- * @param {Object} wordStatus - 單字狀態
- * @returns {number} 優先度分數（0-100，越高越急迫）
+ * 複習優先度分數（越高越優先）
  */
 export const getWordPriority = (wordStatus) => {
-  if (!wordStatus || !wordStatus.nextReview) {
-    // 全新單字，中等優先度
-    return 50;
-  }
+  if (!wordStatus) return 50;
 
-  const today = getToday();
-  const reviewDate = new Date(wordStatus.nextReview);
-  reviewDate.setHours(0, 0, 0, 0);
-
-  const daysOverdue = daysBetween(reviewDate, today);
-
-  // 尚未到複習時間
-  if (daysOverdue < 0) {
-    return 0;
-  }
+  // 已畢業的優先度為 0
+  if (wordStatus.masteredDate) return 0;
 
   let priority = 0;
 
-  // 逾期天數加分（每天 +5，最高 40 分）
-  priority += Math.min(daysOverdue * 5, 40);
+  // 不熟的加分
+  if (wordStatus.known === false) priority += 40;
 
-  // 連續答對次數少的加分（最高 30 分）
-  const reviewCount = wordStatus.reviewCount || 0;
-  priority += Math.max(30 - reviewCount * 6, 0);
+  // streak 越低越優先
+  const streak = wordStatus.streak || 0;
+  priority += Math.max(35 - streak * 5, 0);
 
-  // 不認識的單字加分（+30 分）
-  if (wordStatus.known === false) {
-    priority += 30;
+  // 逾期天數
+  if (wordStatus.nextReview) {
+    const today = getToday();
+    const reviewDate = new Date(wordStatus.nextReview);
+    reviewDate.setHours(0, 0, 0, 0);
+    const overdue = daysBetween(reviewDate, today);
+    if (overdue > 0) priority += Math.min(overdue * 5, 25);
   }
 
-  // 確保分數在 0-100 之間
   return Math.min(Math.max(priority, 0), 100);
 };
