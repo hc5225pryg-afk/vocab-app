@@ -1,13 +1,34 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, Platform } from 'react-native';
 import { getWordVisual } from '../utils/wordImages';
 
+const PIXABAY_KEY = '59300150-8db879cd29a86f7b041f2f5fc';
+
+// 記憶體快取，避免重複呼叫 API
+const imageCache = {};
+
 /**
- * 單字圖片元件
- * 使用 Lorem Flickr 免費圖庫 — 根據單字關鍵字顯示真實照片
- * 無 API Key、無使用限制、不會過期
- * 載入失敗時顯示精美 emoji 備用圖
+ * 從 Pixabay 取得單字圖片 URL
  */
+async function fetchImageUrl(word) {
+  if (imageCache[word]) return imageCache[word];
+
+  try {
+    const url = `https://pixabay.com/api/?key=${PIXABAY_KEY}&q=${encodeURIComponent(word)}&image_type=photo&per_page=3&safesearch=true&lang=en`;
+    const res = await fetch(url);
+    const data = await res.json();
+
+    if (data.hits && data.hits.length > 0) {
+      // 取第一張最相關的圖片
+      const imgUrl = data.hits[0].webformatURL;
+      imageCache[word] = imgUrl;
+      return imgUrl;
+    }
+  } catch (e) {
+    console.log('Pixabay fetch error:', e);
+  }
+  return null;
+}
 
 const CATEGORY_BG = {
   office: '#dbeafe', meeting: '#e0e7ff', finance: '#d1fae5',
@@ -19,33 +40,56 @@ const CATEGORY_BG = {
 };
 
 export default function WordImage({ word, meaning, height = 220 }) {
+  const [imgUrl, setImgUrl] = useState(imageCache[word] || null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
   const visual = getWordVisual(word);
   const bgColor = CATEGORY_BG[visual.category] || '#e0e7ff';
 
-  // Lorem Flickr: 用單字當關鍵字取得真實照片
-  // lock 參數確保同一個單字每次顯示同一張圖
-  const lockId = word.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
-  const imgUrl = `https://loremflickr.com/640/400/${encodeURIComponent(word)}?lock=${lockId}`;
+  useEffect(() => {
+    setLoaded(false);
+    setError(false);
 
-  // 備用圖（emoji + 漸層背景）
-  if (error) {
+    if (imageCache[word]) {
+      setImgUrl(imageCache[word]);
+      return;
+    }
+
+    fetchImageUrl(word).then((url) => {
+      if (url) {
+        setImgUrl(url);
+      } else {
+        setError(true);
+      }
+    });
+  }, [word]);
+
+  // 備用圖
+  if (error || (!imgUrl && !imageCache[word])) {
     return (
       <View style={[styles.fallback, { height, backgroundColor: bgColor }]}>
         <View style={[styles.circle1, { backgroundColor: visual.color + '20' }]} />
         <View style={[styles.circle2, { backgroundColor: visual.color + '15' }]} />
         <Text style={styles.emoji}>{visual.emoji}</Text>
-        <Text style={styles.label}>{visual.label}</Text>
       </View>
     );
   }
 
+  // 載入中
+  if (!imgUrl) {
+    return (
+      <View style={[styles.loading, { height, backgroundColor: bgColor }]}>
+        <Text style={styles.loadingEmoji}>{visual.emoji}</Text>
+      </View>
+    );
+  }
+
+  // Web: 用原生 img
   if (Platform.OS === 'web') {
     return (
-      <View style={[styles.container, { height }]}>
+      <View style={[styles.container, { height, backgroundColor: bgColor }]}>
         {!loaded && (
-          <View style={[styles.loading, { height, backgroundColor: bgColor }]}>
+          <View style={[styles.loadingOverlay, { height }]}>
             <Text style={styles.loadingEmoji}>{visual.emoji}</Text>
           </View>
         )}
@@ -68,9 +112,9 @@ export default function WordImage({ word, meaning, height = 220 }) {
   // Native
   const { Image } = require('react-native');
   return (
-    <View style={[styles.container, { height }]}>
+    <View style={[styles.container, { height, backgroundColor: bgColor }]}>
       {!loaded && (
-        <View style={[styles.loading, { height, backgroundColor: bgColor }]}>
+        <View style={[styles.loadingOverlay, { height }]}>
           <Text style={styles.loadingEmoji}>{visual.emoji}</Text>
         </View>
       )}
@@ -86,8 +130,9 @@ export default function WordImage({ word, meaning, height = 220 }) {
 }
 
 const styles = StyleSheet.create({
-  container: { width: '100%', overflow: 'hidden', backgroundColor: '#e8e8e8' },
-  loading: {
+  container: { width: '100%', overflow: 'hidden' },
+  loading: { width: '100%', justifyContent: 'center', alignItems: 'center' },
+  loadingOverlay: {
     position: 'absolute', top: 0, left: 0, right: 0,
     justifyContent: 'center', alignItems: 'center', zIndex: 1,
   },
@@ -98,6 +143,5 @@ const styles = StyleSheet.create({
   },
   circle1: { position: 'absolute', width: 180, height: 180, borderRadius: 90, top: -30, right: -30 },
   circle2: { position: 'absolute', width: 120, height: 120, borderRadius: 60, bottom: -20, left: -20 },
-  emoji: { fontSize: 72, marginBottom: 6 },
-  label: { fontSize: 14, color: '#666', fontWeight: '500' },
+  emoji: { fontSize: 64 },
 });
