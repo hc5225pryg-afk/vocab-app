@@ -5,8 +5,6 @@
     <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <title>單字極速記憶</title>
-
-    <!-- PWA 設定 -->
     <link rel="manifest" href="./manifest.json" />
     <meta name="theme-color" content="#4361ee" />
     <meta name="description" content="TOEIC 多益單字極速記憶學習 APP" />
@@ -15,45 +13,16 @@
     <meta name="apple-mobile-web-app-title" content="單字極速" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <link rel="shortcut icon" href="./favicon.ico" />
-
     <style id="expo-reset">
       html, body { height: 100%; margin: 0; padding: 0; background-color: #0f0f23; }
       body { overflow: hidden; -webkit-tap-highlight-color: transparent; }
       #root { display: flex; height: 100%; flex: 1; }
-      /* 載入動畫 */
-      #loading {
-        position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-        display: flex; flex-direction: column; justify-content: center; align-items: center;
-        background: #0f0f23; z-index: 9999;
-      }
-      #loading .emoji { font-size: 64px; margin-bottom: 16px; animation: pulse 1.5s ease-in-out infinite; }
-      #loading .text { color: #fff; font-size: 22px; font-weight: bold; }
-      #loading .sub { color: #a0a0c0; font-size: 14px; margin-top: 8px; }
-      @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.15); } }
     </style>
   </head>
-
   <body>
-    <div id="loading">
-      <div class="emoji">⚡</div>
-      <div class="text">單字極速記憶</div>
-      <div class="sub">TOEIC 學習系統載入中...</div>
-    </div>
-
     <noscript>您需要啟用 JavaScript 才能使用此 APP。</noscript>
     <div id="root"></div>
-
-    <script src="./_expo/static/js/web/AppEntry-01e1fce9feda60ab5c3b0fbfb04556ab.js" defer></script>
-
-    <!-- Service Worker 離線快取 -->
+    <script src="./_expo/static/js/web/AppEntry-427a2cffee9916875a321a58ca3e4f8f.js" defer></script>
     <script src="./register-sw.js"></script>
-    <script>
-      window.addEventListener('load', function() {
-        setTimeout(function() {
-          var el = document.getElementById('loading');
-          if (el) el.style.display = 'none';
-        }, 2000);
-      });
-    </script>
   </body>
 </html>
