@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+  <head>
+    <meta charset="utf-8" />
+    <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+
+    <!-- PWA 設定 -->
+    <link rel="manifest" href="./manifest.json" />
+    <meta name="theme-color" content="#4361ee" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="單字極速" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+
+    <title>單字極速記憶 - TOEIC</title>
+
+    <style>
+      /* 全螢幕深色背景，避免白色閃爍 */
+      html, body, #root {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background-color: #0f0f23;
+        overflow: hidden;
+        -webkit-tap-highlight-color: transparent;
+      }
+      /* 載入動畫 */
+      #loading {
+        position: fixed;
+        top: 0; left: 0; right: 0; bottom: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        background: #0f0f23;
+        z-index: 9999;
+      }
+      #loading .emoji { font-size: 64px; margin-bottom: 16px; }
+      #loading .text { color: #fff; font-size: 20px; font-weight: bold; }
+      #loading .sub { color: #a0a0c0; font-size: 14px; margin-top: 8px; }
+    </style>
+  </head>
+  <body>
+    <!-- 載入畫面 -->
+    <div id="loading">
+      <div class="emoji">⚡</div>
+      <div class="text">單字極速記憶</div>
+      <div class="sub">載入中...</div>
+    </div>
+
+    <div id="root"></div>
+
+    <!-- 註冊 Service Worker -->
+    <script src="./register-sw.js"></script>
+
+    <script>
+      // APP 載入完成後隱藏 loading
+      window.addEventListener('load', function() {
+        setTimeout(function() {
+          var el = document.getElementById('loading');
+          if (el) el.style.display = 'none';
+        }, 1500);
+      });
+    </script>
+  </body>
+</html>
