@@ -4,18 +4,48 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
+  ScrollView,
   Dimensions,
-  Platform,
+  Image,
+  ActivityIndicator,
 } from 'react-native';
 import { speak } from '../utils/speech';
 import { getWordVisual } from '../utils/wordImages';
-import WordImage from '../components/WordImage';
-import { COLORS, FONTS, SPACING, RADIUS } from '../styles/theme';
+import { COLORS } from '../styles/theme';
 import { saveProgress, getProgress, updateDailyStats } from '../utils/storage';
 import toeicWords from '../data/toeicWords';
 
 const { width } = Dimensions.get('window');
+const CARD_WIDTH = Math.min(width - 32, 420);
+const IMAGE_HEIGHT = CARD_WIDTH * 0.65;
 const SWIPE_THRESHOLD = 80;
+
+// 詞性顏色
+const POS_COLORS = {
+  '名詞': '#7c3aed',
+  '動詞': '#2563eb',
+  '形容詞': '#059669',
+  '副詞': '#d97706',
+  '名詞/動詞': '#7c3aed',
+  '形容詞/副詞': '#059669',
+};
+
+function getPosColor(pos) {
+  for (const key of Object.keys(POS_COLORS)) {
+    if (pos && pos.includes(key)) return POS_COLORS[key];
+  }
+  return '#6b7280';
+}
+
+function getPosShort(pos) {
+  if (!pos) return '';
+  if (pos.includes('名詞') && pos.includes('動詞')) return 'n/v';
+  if (pos.includes('名詞')) return 'n';
+  if (pos.includes('動詞')) return 'v';
+  if (pos.includes('形容詞')) return 'adj';
+  if (pos.includes('副詞')) return 'adv';
+  return pos.charAt(0);
+}
 
 export default function StudyScreen({ route }) {
   const mode = route?.params?.mode || 'new';
@@ -23,35 +53,33 @@ export default function StudyScreen({ route }) {
 
   const [words, setWords] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [isFlipped, setIsFlipped] = useState(false);
   const [sessionStats, setSessionStats] = useState({ known: 0, unknown: 0 });
   const [isComplete, setIsComplete] = useState(false);
-  const [cycle, setCycle] = useState(1); // 第幾輪
+  const [cycle, setCycle] = useState(1);
+  const [showMeaning, setShowMeaning] = useState(true);
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const [imgError, setImgError] = useState(false);
+
+  // 滑動
   const [dragX, setDragX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const startX = useRef(0);
-  const cardRef = useRef(null);
 
   useEffect(() => {
     const loadWords = async () => {
       let selectedWords = [];
       const progress = await getProgress();
-
       if (mode === 'level' && level) {
         selectedWords = toeicWords.filter((w) => w.level === level);
       } else if (mode === 'review') {
-        const unknownIds = Object.keys(progress)
-          .filter((id) => !progress[id].known)
-          .map(Number);
+        const unknownIds = Object.keys(progress).filter((id) => !progress[id].known).map(Number);
         selectedWords = toeicWords.filter((w) => unknownIds.includes(w.id));
       } else {
         const studiedIds = Object.keys(progress).map(Number);
         selectedWords = toeicWords.filter((w) => !studiedIds.includes(w.id));
-        if (selectedWords.length === 0) {
-          selectedWords = toeicWords;
-        }
+        if (selectedWords.length === 0) selectedWords = toeicWords;
       }
-      selectedWords = selectedWords.sort(() => Math.random() - 0.5).slice(0, 40);
+      selectedWords = selectedWords.sort(() => Math.random() - 0.5).slice(0, 24);
       setWords(selectedWords);
     };
     loadWords();
@@ -59,28 +87,27 @@ export default function StudyScreen({ route }) {
 
   const currentWord = words[currentIndex];
 
-  // === 滑動處理 ===
+  // 每換一張卡重置圖片狀態
+  useEffect(() => {
+    setImgLoaded(false);
+    setImgError(false);
+  }, [currentIndex]);
+
+  // 滑動
   const handlePointerDown = (e) => {
-    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    startX.current = clientX;
+    startX.current = e.touches ? e.touches[0].clientX : e.clientX;
     setIsDragging(true);
   };
-
   const handlePointerMove = (e) => {
     if (!isDragging) return;
     const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-    const diff = clientX - startX.current;
-    setDragX(diff);
+    setDragX(clientX - startX.current);
   };
-
   const handlePointerUp = () => {
     if (!isDragging) return;
     setIsDragging(false);
-    if (dragX < -SWIPE_THRESHOLD) {
-      handleKnow();
-    } else if (dragX > SWIPE_THRESHOLD) {
-      handleDontKnow();
-    }
+    if (dragX < -SWIPE_THRESHOLD) handleKnow();
+    else if (dragX > SWIPE_THRESHOLD) handleDontKnow();
     setDragX(0);
   };
 
@@ -101,7 +128,7 @@ export default function StudyScreen({ route }) {
   }, [currentWord, currentIndex, words.length]);
 
   const nextCard = () => {
-    setIsFlipped(false);
+    setShowMeaning(cycle === 1);
     setDragX(0);
     if (currentIndex + 1 >= words.length) {
       setIsComplete(true);
@@ -110,32 +137,33 @@ export default function StudyScreen({ route }) {
     }
   };
 
-  const flipCard = () => {
-    if (cycle >= 2) {
-      setIsFlipped(!isFlipped);
-    }
-  };
-
   const speakWord = (e) => {
-    if (e && e.stopPropagation) e.stopPropagation();
+    if (e?.stopPropagation) e.stopPropagation();
     if (currentWord) speak(currentWord.word, { language: 'en-US', rate: 0.8 });
   };
-
   const speakExample = (e) => {
-    if (e && e.stopPropagation) e.stopPropagation();
+    if (e?.stopPropagation) e.stopPropagation();
     if (currentWord) speak(currentWord.example, { language: 'en-US', rate: 0.75 });
   };
 
-  // 第一輪顯示中文，第二輪開始要翻牌
-  const showMeaning = cycle === 1 || isFlipped;
+  const handleCardPress = () => {
+    if (cycle >= 2 && !showMeaning) setShowMeaning(true);
+  };
+
+  // 圖片 URL
+  const getImageUrl = (word, meaning) => {
+    const prompt = encodeURIComponent(
+      `realistic scene depicting "${word}" meaning "${meaning}", cinematic lighting, detailed, no text no letters`
+    );
+    return `https://image.pollinations.ai/prompt/${prompt}?width=640&height=400&nologo=true&seed=${word.length * 13}`;
+  };
 
   if (words.length === 0) {
     return (
       <View style={styles.container}>
-        <View style={styles.centerContent}>
-          <Text style={{ fontSize: 64, marginBottom: 16 }}>🎉</Text>
-          <Text style={styles.titleText}>太棒了！</Text>
-          <Text style={styles.subText}>目前沒有新的單字需要學習</Text>
+        <View style={styles.center}>
+          <Text style={{ fontSize: 64 }}>🎉</Text>
+          <Text style={styles.doneTitle}>目前沒有新單字</Text>
         </View>
       </View>
     );
@@ -143,38 +171,34 @@ export default function StudyScreen({ route }) {
 
   if (isComplete) {
     const total = sessionStats.known + sessionStats.unknown;
-    const percent = total > 0 ? Math.round((sessionStats.known / total) * 100) : 0;
+    const pct = total > 0 ? Math.round((sessionStats.known / total) * 100) : 0;
     return (
       <View style={styles.container}>
-        <View style={styles.centerContent}>
-          <Text style={{ fontSize: 72, marginBottom: 16 }}>🏆</Text>
-          <Text style={styles.titleText}>第 {cycle} 輪完成！</Text>
-          <View style={styles.statsRow}>
-            <View style={styles.statItem}>
-              <Text style={[styles.statNum, { color: COLORS.success }]}>{sessionStats.known}</Text>
-              <Text style={styles.statLabel}>已掌握</Text>
+        <View style={styles.center}>
+          <Text style={{ fontSize: 64, marginBottom: 12 }}>🏆</Text>
+          <Text style={styles.doneTitle}>第 {cycle} 輪完成！</Text>
+          <View style={styles.doneStats}>
+            <View style={styles.doneStat}>
+              <Text style={[styles.doneNum, { color: '#06d6a0' }]}>{sessionStats.known}</Text>
+              <Text style={styles.doneLabel}>已掌握</Text>
             </View>
-            <View style={styles.statItem}>
-              <Text style={[styles.statNum, { color: COLORS.danger }]}>{sessionStats.unknown}</Text>
-              <Text style={styles.statLabel}>需複習</Text>
+            <View style={styles.doneStat}>
+              <Text style={[styles.doneNum, { color: '#ef476f' }]}>{sessionStats.unknown}</Text>
+              <Text style={styles.doneLabel}>需複習</Text>
             </View>
-            <View style={styles.statItem}>
-              <Text style={[styles.statNum, { color: COLORS.primary }]}>{percent}%</Text>
-              <Text style={styles.statLabel}>正確率</Text>
+            <View style={styles.doneStat}>
+              <Text style={[styles.doneNum, { color: '#4361ee' }]}>{pct}%</Text>
+              <Text style={styles.doneLabel}>正確率</Text>
             </View>
           </View>
-          <TouchableOpacity
-            style={styles.primaryBtn}
-            onPress={() => {
-              setCurrentIndex(0);
-              setIsComplete(false);
-              setSessionStats({ known: 0, unknown: 0 });
-              setCycle((prev) => prev + 1);
-              setWords((prev) => [...prev].sort(() => Math.random() - 0.5));
-            }}
-          >
-            <Text style={styles.primaryBtnText}>
-              {cycle === 1 ? '開始第 2 輪（翻牌模式）' : '再學一輪'}
+          <TouchableOpacity style={styles.blackBtn} onPress={() => {
+            setCurrentIndex(0); setIsComplete(false);
+            setSessionStats({ known: 0, unknown: 0 });
+            setCycle((p) => p + 1); setShowMeaning(false);
+            setWords((p) => [...p].sort(() => Math.random() - 0.5));
+          }}>
+            <Text style={styles.blackBtnText}>
+              {cycle === 1 ? '開始第 2 輪（翻牌模式）' : '再來一輪'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -183,183 +207,231 @@ export default function StudyScreen({ route }) {
   }
 
   const visual = currentWord ? getWordVisual(currentWord.word) : null;
-
-  // 滑動時的卡片樣式
-  const cardDynamicStyle = {
-    transform: [{ translateX: dragX }],
-    opacity: Math.abs(dragX) > SWIPE_THRESHOLD ? 0.7 : 1,
-  };
-
-  // 滑動方向指示
-  const swipeIndicator =
-    dragX < -40 ? 'know' : dragX > 40 ? 'dontknow' : null;
+  const posColor = currentWord ? getPosColor(currentWord.partOfSpeech) : '#6b7280';
+  const posShort = currentWord ? getPosShort(currentWord.partOfSpeech) : '';
+  const imageUrl = currentWord ? getImageUrl(currentWord.word, currentWord.meaning) : '';
 
   return (
     <View style={styles.container}>
-      {/* 進度條 */}
-      <View style={styles.progressBar}>
-        <View style={[styles.progressFill, { width: `${((currentIndex + 1) / words.length) * 100}%` }]} />
-      </View>
-      <View style={styles.topRow}>
-        <Text style={styles.progressText}>{currentIndex + 1} / {words.length}</Text>
-        <Text style={styles.cycleText}>第 {cycle} 輪{cycle === 1 ? '（預覽）' : '（翻牌）'}</Text>
-        <View style={styles.miniStats}>
-          <Text style={{ color: COLORS.success, fontWeight: 'bold', fontSize: 14 }}>✓{sessionStats.known}</Text>
-          <Text style={{ color: COLORS.danger, fontWeight: 'bold', fontSize: 14, marginLeft: 12 }}>✗{sessionStats.unknown}</Text>
+      {/* 頂部狀態列 */}
+      <View style={styles.topBar}>
+        <View style={styles.topLeft}>
+          <Text style={styles.trashIcon}>🗑️ {sessionStats.known}</Text>
         </View>
+        <View style={styles.topCenter}>
+          <Text style={styles.counterGreen}>✅</Text>
+          <Text style={styles.counterText}>{currentIndex}/{words.length}</Text>
+        </View>
+        <Text style={styles.cycleTag}>
+          {cycle === 1 ? '預覽' : `第${cycle}輪`}
+        </Text>
       </View>
 
       {/* 字卡 */}
-      {currentWord && (
-        <View
-          style={[styles.card, cardDynamicStyle]}
-          onTouchStart={handlePointerDown}
-          onTouchMove={handlePointerMove}
-          onTouchEnd={handlePointerUp}
-          onMouseDown={handlePointerDown}
-          onMouseMove={isDragging ? handlePointerMove : undefined}
-          onMouseUp={handlePointerUp}
-          onMouseLeave={isDragging ? handlePointerUp : undefined}
-          onClick={flipCard}
-        >
-          {/* 滑動指示 */}
-          {swipeIndicator === 'know' && (
-            <View style={styles.swipeOverlayLeft}>
-              <Text style={styles.swipeOverlayText}>✓ 會了</Text>
-            </View>
-          )}
-          {swipeIndicator === 'dontknow' && (
-            <View style={styles.swipeOverlayRight}>
-              <Text style={styles.swipeOverlayTextRed}>✗ 不熟</Text>
-            </View>
-          )}
-
-          {/* 圖片 */}
-          <WordImage word={currentWord.word} meaning={currentWord.meaning} size={180} />
-
-          {/* 分類 + 等級 */}
-          <View style={styles.badgeRow}>
-            <View style={[styles.badge, { backgroundColor: visual.color + '25' }]}>
-              <Text style={[styles.badgeText, { color: visual.color }]}>{visual.emoji} {visual.label}</Text>
-            </View>
-            <View style={[styles.badge, { backgroundColor: COLORS.primary + '25' }]}>
-              <Text style={[styles.badgeText, { color: COLORS.primary }]}>Lv.{currentWord.level}</Text>
-            </View>
+      <View
+        style={[styles.card, { transform: [{ translateX: dragX }] }]}
+        onTouchStart={handlePointerDown}
+        onTouchMove={handlePointerMove}
+        onTouchEnd={handlePointerUp}
+        onMouseDown={handlePointerDown}
+        onMouseMove={isDragging ? handlePointerMove : undefined}
+        onMouseUp={handlePointerUp}
+        onMouseLeave={isDragging ? handlePointerUp : undefined}
+        onClick={handleCardPress}
+      >
+        {/* 滑動提示 */}
+        {dragX < -40 && (
+          <View style={styles.swipeLabelLeft}>
+            <Text style={styles.swipeLabelText}>✓ 我知道了</Text>
           </View>
+        )}
+        {dragX > 40 && (
+          <View style={styles.swipeLabelRight}>
+            <Text style={styles.swipeLabelText}>📚 我要學習</Text>
+          </View>
+        )}
 
-          {/* 單字 */}
-          <Text style={styles.wordText}>{currentWord.word}</Text>
-          <Text style={styles.phoneticText}>{currentWord.phonetic}</Text>
-
-          {/* 發音按鈕 */}
-          <TouchableOpacity style={styles.speakBtn} onPress={speakWord}>
-            <Text style={styles.speakBtnText}>🔊</Text>
-          </TouchableOpacity>
-
-          {/* 中文意思（第一輪直接顯示，第二輪要翻牌） */}
-          {showMeaning ? (
-            <View style={styles.meaningSection}>
-              <View style={styles.divider} />
-              <Text style={styles.posText}>{currentWord.partOfSpeech}</Text>
-              <Text style={styles.meaningText}>{currentWord.meaning}</Text>
-              <View style={styles.exampleBox}>
-                <Text style={styles.exampleText}>{currentWord.example}</Text>
-                <Text style={styles.exampleMeaning}>{currentWord.exampleMeaning}</Text>
-                <TouchableOpacity onPress={speakExample}>
-                  <Text style={styles.listenExample}>🔊 聽例句</Text>
-                </TouchableOpacity>
-              </View>
+        {/* AI 圖片 */}
+        <View style={styles.imageContainer}>
+          {!imgLoaded && !imgError && (
+            <View style={styles.imgPlaceholder}>
+              <Text style={{ fontSize: 48 }}>{visual?.emoji}</Text>
+              <ActivityIndicator size="small" color="#999" style={{ marginTop: 8 }} />
+            </View>
+          )}
+          {imgError ? (
+            <View style={styles.imgPlaceholder}>
+              <Text style={{ fontSize: 64 }}>{visual?.emoji}</Text>
             </View>
           ) : (
-            <View style={styles.meaningSection}>
-              <View style={styles.divider} />
-              <Text style={styles.flipHintText}>👆 點擊查看中文</Text>
-            </View>
+            <Image
+              source={{ uri: imageUrl }}
+              style={[styles.cardImage, { opacity: imgLoaded ? 1 : 0 }]}
+              onLoad={() => setImgLoaded(true)}
+              onError={() => setImgError(true)}
+              resizeMode="cover"
+            />
           )}
         </View>
-      )}
+
+        {/* 文字內容 */}
+        <ScrollView style={styles.cardBody} contentContainerStyle={styles.cardBodyContent}>
+          {/* 單字 + 發音按鈕 */}
+          <View style={styles.wordRow}>
+            <Text style={styles.wordText}>{currentWord.word}</Text>
+            <TouchableOpacity style={styles.soundBtn} onPress={speakWord}>
+              <Text style={styles.soundIcon}>🔊</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* 音標 */}
+          <Text style={styles.phoneticText}>{currentWord.phonetic}</Text>
+
+          {/* 詞性 + 中文（第一輪顯示，第二輪要點擊） */}
+          {(cycle === 1 || showMeaning) ? (
+            <>
+              <View style={styles.meaningRow}>
+                <View style={[styles.posBadge, { backgroundColor: posColor }]}>
+                  <Text style={styles.posBadgeText}>{posShort}</Text>
+                </View>
+                <Text style={styles.meaningText}>{currentWord.meaning}</Text>
+              </View>
+
+              {/* 分隔線 */}
+              <View style={styles.separator} />
+
+              {/* 例句 */}
+              <View style={styles.exampleRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.exampleText}>
+                    {currentWord.example.split(currentWord.word).map((part, i, arr) => (
+                      <Text key={i}>
+                        {part}
+                        {i < arr.length - 1 && <Text style={styles.exampleBold}>{currentWord.word}</Text>}
+                      </Text>
+                    ))}
+                  </Text>
+                  <Text style={styles.exampleChinese}>{currentWord.exampleMeaning}</Text>
+                </View>
+                <TouchableOpacity style={styles.soundBtnSmall} onPress={speakExample}>
+                  <Text style={styles.soundIconSmall}>🔊</Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          ) : (
+            <View style={styles.tapToReveal}>
+              <Text style={styles.tapToRevealText}>點擊卡片查看中文意思</Text>
+            </View>
+          )}
+
+          {/* 底部資訊 */}
+          <View style={styles.cardFooter}>
+            <Text style={styles.footerText}>Level {currentWord.level} · {visual?.label}</Text>
+          </View>
+        </ScrollView>
+      </View>
+
+      {/* 滑動提示文字 */}
+      <Text style={styles.swipeHint}>
+        {dragX < -40 ? '← 放開：我知道了' : dragX > 40 ? '放開：我要學習 →' : '已經會的往左滑，要背的往右滑'}
+      </Text>
 
       {/* 底部按鈕 */}
-      <View style={styles.actionRow}>
-        <TouchableOpacity style={styles.knowBtn} onPress={handleKnow}>
-          <Text style={styles.knowBtnText}>✓ 會了</Text>
+      <View style={styles.bottomRow}>
+        <TouchableOpacity style={styles.outlineBtn} onPress={handleKnow}>
+          <Text style={styles.outlineBtnText}>我知道了</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.dontKnowBtn} onPress={handleDontKnow}>
-          <Text style={styles.dontKnowBtnText}>✗ 不熟</Text>
+        <TouchableOpacity style={styles.blackBtn} onPress={handleDontKnow}>
+          <Text style={styles.blackBtnText}>我要學習</Text>
         </TouchableOpacity>
       </View>
-      <Text style={styles.hintText}>← 左滑會了 ｜ 右滑不熟 →</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.background, paddingHorizontal: 16, paddingTop: 8 },
-  centerContent: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  titleText: { fontSize: 24, fontWeight: 'bold', color: COLORS.text, marginBottom: 8 },
-  subText: { fontSize: 16, color: COLORS.textSecondary },
+  container: { flex: 1, backgroundColor: '#121212', paddingHorizontal: 16 },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
 
-  // 進度
-  progressBar: { height: 4, backgroundColor: COLORS.cardLight, borderRadius: 2, overflow: 'hidden' },
-  progressFill: { height: '100%', backgroundColor: COLORS.primary, borderRadius: 2 },
-  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginVertical: 8 },
-  progressText: { fontSize: 13, color: COLORS.textSecondary },
-  cycleText: { fontSize: 13, color: COLORS.primary, fontWeight: '600' },
-  miniStats: { flexDirection: 'row' },
+  // 頂部
+  topBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10 },
+  topLeft: { flexDirection: 'row', alignItems: 'center' },
+  trashIcon: { fontSize: 14, color: '#888' },
+  topCenter: { flexDirection: 'row', alignItems: 'center' },
+  counterGreen: { fontSize: 16, marginRight: 4 },
+  counterText: { fontSize: 15, color: '#ccc', fontWeight: '600' },
+  cycleTag: { fontSize: 12, color: '#4361ee', backgroundColor: '#4361ee20', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 10, overflow: 'hidden' },
 
-  // 字卡
+  // 字卡（白色背景，仿 26秒）
   card: {
     flex: 1,
-    backgroundColor: COLORS.card,
+    backgroundColor: '#fff',
     borderRadius: 20,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: 'center',
-    paddingVertical: 20,
-    paddingHorizontal: 24,
     overflow: 'hidden',
+    marginBottom: 8,
     cursor: 'pointer',
     userSelect: 'none',
   },
-  swipeOverlayLeft: { position: 'absolute', top: 20, left: 20, backgroundColor: 'rgba(6,214,160,0.9)', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 8, zIndex: 10 },
-  swipeOverlayRight: { position: 'absolute', top: 20, right: 20, backgroundColor: 'rgba(239,71,111,0.9)', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 8, zIndex: 10 },
-  swipeOverlayText: { fontSize: 18, fontWeight: 'bold', color: '#fff' },
-  swipeOverlayTextRed: { fontSize: 18, fontWeight: 'bold', color: '#fff' },
+  swipeLabelLeft: { position: 'absolute', top: 16, left: 16, backgroundColor: '#06d6a0', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 6, zIndex: 20 },
+  swipeLabelRight: { position: 'absolute', top: 16, right: 16, backgroundColor: '#4361ee', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 6, zIndex: 20 },
+  swipeLabelText: { color: '#fff', fontWeight: 'bold', fontSize: 14 },
 
-  badgeRow: { flexDirection: 'row', marginBottom: 12 },
-  badge: { paddingHorizontal: 12, paddingVertical: 4, borderRadius: 20, marginHorizontal: 4 },
-  badgeText: { fontSize: 12, fontWeight: 'bold' },
+  // 圖片
+  imageContainer: { width: '100%', height: IMAGE_HEIGHT, backgroundColor: '#e5e5e5' },
+  cardImage: { width: '100%', height: '100%' },
+  imgPlaceholder: { width: '100%', height: '100%', justifyContent: 'center', alignItems: 'center', backgroundColor: '#f0f0f0' },
 
-  wordText: { fontSize: 36, fontWeight: 'bold', color: COLORS.text, textAlign: 'center' },
-  phoneticText: { fontSize: 16, color: COLORS.textSecondary, marginTop: 4, marginBottom: 8 },
+  // 卡片文字區域
+  cardBody: { flex: 1, paddingHorizontal: 20 },
+  cardBodyContent: { paddingTop: 16, paddingBottom: 16 },
 
-  speakBtn: { backgroundColor: COLORS.cardLight, width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
-  speakBtnText: { fontSize: 20 },
+  wordRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  wordText: { fontSize: 30, fontWeight: 'bold', color: '#1a1a1a' },
+  soundBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#f0f0f0', justifyContent: 'center', alignItems: 'center' },
+  soundIcon: { fontSize: 18 },
 
-  meaningSection: { width: '100%', alignItems: 'center' },
-  divider: { width: 60, height: 2, backgroundColor: COLORS.border, borderRadius: 1, marginVertical: 12 },
-  posText: { fontSize: 13, color: COLORS.primary, marginBottom: 4 },
-  meaningText: { fontSize: 28, fontWeight: 'bold', color: COLORS.text, textAlign: 'center', marginBottom: 12 },
-  flipHintText: { fontSize: 15, color: COLORS.textSecondary },
+  phoneticText: { fontSize: 15, color: '#888', marginTop: 2, marginBottom: 8 },
 
-  exampleBox: { backgroundColor: COLORS.cardLight, borderRadius: 12, padding: 14, width: '100%' },
-  exampleText: { fontSize: 14, color: COLORS.text, lineHeight: 22 },
-  exampleMeaning: { fontSize: 14, color: COLORS.textSecondary, lineHeight: 22, marginTop: 4 },
-  listenExample: { fontSize: 13, color: COLORS.primary, marginTop: 8 },
+  meaningRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
+  posBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, marginRight: 8 },
+  posBadgeText: { color: '#fff', fontSize: 13, fontWeight: 'bold' },
+  meaningText: { fontSize: 20, color: '#333', fontWeight: '600' },
 
-  // 按鈕
-  actionRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12 },
-  knowBtn: { flex: 1, marginRight: 6, backgroundColor: 'rgba(6,214,160,0.15)', borderWidth: 2, borderColor: COLORS.success, borderRadius: 16, paddingVertical: 14, alignItems: 'center' },
-  dontKnowBtn: { flex: 1, marginLeft: 6, backgroundColor: 'rgba(239,71,111,0.15)', borderWidth: 2, borderColor: COLORS.danger, borderRadius: 16, paddingVertical: 14, alignItems: 'center' },
-  knowBtnText: { fontSize: 18, fontWeight: 'bold', color: COLORS.success },
-  dontKnowBtnText: { fontSize: 18, fontWeight: 'bold', color: COLORS.danger },
-  hintText: { textAlign: 'center', color: COLORS.textSecondary, fontSize: 12, paddingBottom: 8 },
+  separator: { height: 1, backgroundColor: '#eee', marginBottom: 12 },
 
-  // 完成
-  statsRow: { flexDirection: 'row', justifyContent: 'space-around', width: '100%', marginVertical: 24 },
-  statItem: { alignItems: 'center' },
-  statNum: { fontSize: 36, fontWeight: 'bold' },
-  statLabel: { fontSize: 14, color: COLORS.textSecondary, marginTop: 4 },
-  primaryBtn: { backgroundColor: COLORS.primary, paddingHorizontal: 32, paddingVertical: 14, borderRadius: 20 },
-  primaryBtnText: { fontSize: 16, fontWeight: 'bold', color: '#fff' },
+  exampleRow: { flexDirection: 'row', alignItems: 'flex-start' },
+  exampleText: { fontSize: 15, color: '#444', lineHeight: 24 },
+  exampleBold: { fontWeight: 'bold', color: '#1a1a1a' },
+  exampleChinese: { fontSize: 14, color: '#888', lineHeight: 22, marginTop: 4 },
+  soundBtnSmall: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#f0f0f0', justifyContent: 'center', alignItems: 'center', marginLeft: 8 },
+  soundIconSmall: { fontSize: 16 },
+
+  tapToReveal: { alignItems: 'center', paddingVertical: 24 },
+  tapToRevealText: { fontSize: 16, color: '#aaa' },
+
+  cardFooter: { marginTop: 16 },
+  footerText: { fontSize: 13, color: '#bbb' },
+
+  // 滑動提示
+  swipeHint: { textAlign: 'center', color: '#666', fontSize: 13, marginBottom: 8 },
+
+  // 底部按鈕（仿 26秒）
+  bottomRow: { flexDirection: 'row', paddingBottom: 12 },
+  outlineBtn: {
+    flex: 1, marginRight: 6, borderWidth: 1.5, borderColor: '#555',
+    borderRadius: 14, paddingVertical: 14, alignItems: 'center', backgroundColor: 'transparent',
+  },
+  outlineBtnText: { fontSize: 16, fontWeight: '600', color: '#ccc' },
+  blackBtn: {
+    flex: 1, marginLeft: 6, backgroundColor: '#333',
+    borderRadius: 14, paddingVertical: 14, alignItems: 'center',
+  },
+  blackBtnText: { fontSize: 16, fontWeight: '600', color: '#fff' },
+
+  // 完成畫面
+  doneTitle: { fontSize: 22, fontWeight: 'bold', color: '#fff', marginBottom: 8 },
+  doneStats: { flexDirection: 'row', justifyContent: 'space-around', width: '100%', marginVertical: 20 },
+  doneStat: { alignItems: 'center' },
+  doneNum: { fontSize: 32, fontWeight: 'bold' },
+  doneLabel: { fontSize: 14, color: '#888', marginTop: 4 },
 });
