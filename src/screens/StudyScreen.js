@@ -1,11 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  Pressable,
-  ScrollView,
   Dimensions,
   Platform,
 } from 'react-native';
@@ -17,6 +15,7 @@ import { saveProgress, getProgress, updateDailyStats } from '../utils/storage';
 import toeicWords from '../data/toeicWords';
 
 const { width } = Dimensions.get('window');
+const SWIPE_THRESHOLD = 80;
 
 export default function StudyScreen({ route }) {
   const mode = route?.params?.mode || 'new';
@@ -27,7 +26,11 @@ export default function StudyScreen({ route }) {
   const [isFlipped, setIsFlipped] = useState(false);
   const [sessionStats, setSessionStats] = useState({ known: 0, unknown: 0 });
   const [isComplete, setIsComplete] = useState(false);
-  const [slideDirection, setSlideDirection] = useState(null); // 'left' | 'right' | null
+  const [cycle, setCycle] = useState(1); // 第幾輪
+  const [dragX, setDragX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const startX = useRef(0);
+  const cardRef = useRef(null);
 
   useEffect(() => {
     const loadWords = async () => {
@@ -48,9 +51,7 @@ export default function StudyScreen({ route }) {
           selectedWords = toeicWords;
         }
       }
-
-      selectedWords = selectedWords.sort(() => Math.random() - 0.5);
-      selectedWords = selectedWords.slice(0, 40);
+      selectedWords = selectedWords.sort(() => Math.random() - 0.5).slice(0, 40);
       setWords(selectedWords);
     };
     loadWords();
@@ -58,71 +59,83 @@ export default function StudyScreen({ route }) {
 
   const currentWord = words[currentIndex];
 
+  // === 滑動處理 ===
+  const handlePointerDown = (e) => {
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    startX.current = clientX;
+    setIsDragging(true);
+  };
+
+  const handlePointerMove = (e) => {
+    if (!isDragging) return;
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const diff = clientX - startX.current;
+    setDragX(diff);
+  };
+
+  const handlePointerUp = () => {
+    if (!isDragging) return;
+    setIsDragging(false);
+    if (dragX < -SWIPE_THRESHOLD) {
+      handleKnow();
+    } else if (dragX > SWIPE_THRESHOLD) {
+      handleDontKnow();
+    }
+    setDragX(0);
+  };
+
   const handleKnow = useCallback(async () => {
     if (!currentWord) return;
-    setSlideDirection('left');
-
     await saveProgress(currentWord.id, true);
     await updateDailyStats(true);
-
     setSessionStats((prev) => ({ ...prev, known: prev.known + 1 }));
-
-    setTimeout(() => {
-      setSlideDirection(null);
-      setIsFlipped(false);
-      if (currentIndex + 1 >= words.length) {
-        setIsComplete(true);
-      } else {
-        setCurrentIndex((prev) => prev + 1);
-      }
-    }, 300);
+    nextCard();
   }, [currentWord, currentIndex, words.length]);
 
   const handleDontKnow = useCallback(async () => {
     if (!currentWord) return;
-    setSlideDirection('right');
-
     await saveProgress(currentWord.id, false);
     await updateDailyStats(false);
-
     setSessionStats((prev) => ({ ...prev, unknown: prev.unknown + 1 }));
-
-    setTimeout(() => {
-      setSlideDirection(null);
-      setIsFlipped(false);
-      if (currentIndex + 1 >= words.length) {
-        setIsComplete(true);
-      } else {
-        setCurrentIndex((prev) => prev + 1);
-      }
-    }, 300);
+    nextCard();
   }, [currentWord, currentIndex, words.length]);
 
+  const nextCard = () => {
+    setIsFlipped(false);
+    setDragX(0);
+    if (currentIndex + 1 >= words.length) {
+      setIsComplete(true);
+    } else {
+      setCurrentIndex((prev) => prev + 1);
+    }
+  };
+
   const flipCard = () => {
-    setIsFlipped(!isFlipped);
+    if (cycle >= 2) {
+      setIsFlipped(!isFlipped);
+    }
   };
 
   const speakWord = (e) => {
     if (e && e.stopPropagation) e.stopPropagation();
-    if (currentWord) {
-      speak(currentWord.word, { language: 'en-US', rate: 0.8 });
-    }
+    if (currentWord) speak(currentWord.word, { language: 'en-US', rate: 0.8 });
   };
 
   const speakExample = (e) => {
     if (e && e.stopPropagation) e.stopPropagation();
-    if (currentWord) {
-      speak(currentWord.example, { language: 'en-US', rate: 0.75 });
-    }
+    if (currentWord) speak(currentWord.example, { language: 'en-US', rate: 0.75 });
   };
+
+  // 第一輪顯示中文，第二輪開始要翻牌
+  const showMeaning = cycle === 1 || isFlipped;
 
   if (words.length === 0) {
     return (
       <View style={styles.container}>
         <View style={styles.centerContent}>
-          <Text style={styles.emptyEmoji}>🎉</Text>
-          <Text style={styles.emptyTitle}>太棒了！</Text>
-          <Text style={styles.emptyText}>目前沒有新的單字需要學習</Text>
+          <Text style={{ fontSize: 64, marginBottom: 16 }}>🎉</Text>
+          <Text style={styles.titleText}>太棒了！</Text>
+          <Text style={styles.subText}>目前沒有新的單字需要學習</Text>
         </View>
       </View>
     );
@@ -134,32 +147,35 @@ export default function StudyScreen({ route }) {
     return (
       <View style={styles.container}>
         <View style={styles.centerContent}>
-          <Text style={styles.completeEmoji}>🏆</Text>
-          <Text style={styles.completeTitle}>本次學習完成！</Text>
-          <View style={styles.completeStats}>
-            <View style={styles.completeStat}>
-              <Text style={[styles.completeNum, { color: COLORS.success }]}>{sessionStats.known}</Text>
-              <Text style={styles.completeLabel}>已掌握 ✓</Text>
+          <Text style={{ fontSize: 72, marginBottom: 16 }}>🏆</Text>
+          <Text style={styles.titleText}>第 {cycle} 輪完成！</Text>
+          <View style={styles.statsRow}>
+            <View style={styles.statItem}>
+              <Text style={[styles.statNum, { color: COLORS.success }]}>{sessionStats.known}</Text>
+              <Text style={styles.statLabel}>已掌握</Text>
             </View>
-            <View style={styles.completeStat}>
-              <Text style={[styles.completeNum, { color: COLORS.danger }]}>{sessionStats.unknown}</Text>
-              <Text style={styles.completeLabel}>需複習 ✗</Text>
+            <View style={styles.statItem}>
+              <Text style={[styles.statNum, { color: COLORS.danger }]}>{sessionStats.unknown}</Text>
+              <Text style={styles.statLabel}>需複習</Text>
             </View>
-            <View style={styles.completeStat}>
-              <Text style={[styles.completeNum, { color: COLORS.primary }]}>{percent}%</Text>
-              <Text style={styles.completeLabel}>正確率</Text>
+            <View style={styles.statItem}>
+              <Text style={[styles.statNum, { color: COLORS.primary }]}>{percent}%</Text>
+              <Text style={styles.statLabel}>正確率</Text>
             </View>
           </View>
           <TouchableOpacity
-            style={styles.restartBtn}
+            style={styles.primaryBtn}
             onPress={() => {
               setCurrentIndex(0);
               setIsComplete(false);
               setSessionStats({ known: 0, unknown: 0 });
+              setCycle((prev) => prev + 1);
               setWords((prev) => [...prev].sort(() => Math.random() - 0.5));
             }}
           >
-            <Text style={styles.restartBtnText}>再學一輪</Text>
+            <Text style={styles.primaryBtnText}>
+              {cycle === 1 ? '開始第 2 輪（翻牌模式）' : '再學一輪'}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -168,166 +184,182 @@ export default function StudyScreen({ route }) {
 
   const visual = currentWord ? getWordVisual(currentWord.word) : null;
 
+  // 滑動時的卡片樣式
+  const cardDynamicStyle = {
+    transform: [{ translateX: dragX }],
+    opacity: Math.abs(dragX) > SWIPE_THRESHOLD ? 0.7 : 1,
+  };
+
+  // 滑動方向指示
+  const swipeIndicator =
+    dragX < -40 ? 'know' : dragX > 40 ? 'dontknow' : null;
+
   return (
     <View style={styles.container}>
-      {/* Progress */}
-      <View style={styles.progressSection}>
-        <View style={styles.progressBarBg}>
-          <View style={[styles.progressBarFill, { width: `${((currentIndex) / words.length) * 100}%` }]} />
-        </View>
+      {/* 進度條 */}
+      <View style={styles.progressBar}>
+        <View style={[styles.progressFill, { width: `${((currentIndex + 1) / words.length) * 100}%` }]} />
+      </View>
+      <View style={styles.topRow}>
         <Text style={styles.progressText}>{currentIndex + 1} / {words.length}</Text>
+        <Text style={styles.cycleText}>第 {cycle} 輪{cycle === 1 ? '（預覽）' : '（翻牌）'}</Text>
+        <View style={styles.miniStats}>
+          <Text style={{ color: COLORS.success, fontWeight: 'bold', fontSize: 14 }}>✓{sessionStats.known}</Text>
+          <Text style={{ color: COLORS.danger, fontWeight: 'bold', fontSize: 14, marginLeft: 12 }}>✗{sessionStats.unknown}</Text>
+        </View>
       </View>
 
-      {/* Mini Stats */}
-      <View style={styles.miniStats}>
-        <Text style={[styles.miniStat, { color: COLORS.success }]}>✓ {sessionStats.known}</Text>
-        <Text style={[styles.miniStat, { color: COLORS.danger }]}>✗ {sessionStats.unknown}</Text>
-      </View>
+      {/* 字卡 */}
+      {currentWord && (
+        <View
+          style={[styles.card, cardDynamicStyle]}
+          onTouchStart={handlePointerDown}
+          onTouchMove={handlePointerMove}
+          onTouchEnd={handlePointerUp}
+          onMouseDown={handlePointerDown}
+          onMouseMove={isDragging ? handlePointerMove : undefined}
+          onMouseUp={handlePointerUp}
+          onMouseLeave={isDragging ? handlePointerUp : undefined}
+          onClick={flipCard}
+        >
+          {/* 滑動指示 */}
+          {swipeIndicator === 'know' && (
+            <View style={styles.swipeOverlayLeft}>
+              <Text style={styles.swipeOverlayText}>✓ 會了</Text>
+            </View>
+          )}
+          {swipeIndicator === 'dontknow' && (
+            <View style={styles.swipeOverlayRight}>
+              <Text style={styles.swipeOverlayTextRed}>✗ 不熟</Text>
+            </View>
+          )}
 
-      {/* Card */}
-      <Pressable
-        style={[
-          styles.card,
-          slideDirection === 'left' && styles.cardSlideLeft,
-          slideDirection === 'right' && styles.cardSlideRight,
-        ]}
-        onPress={flipCard}
-      >
-        {/* Know overlay */}
-        {slideDirection === 'left' && (
-          <View style={styles.overlayLeft}>
-            <Text style={styles.overlayText}>✓ 會了</Text>
-          </View>
-        )}
-        {slideDirection === 'right' && (
-          <View style={styles.overlayRight}>
-            <Text style={styles.overlayTextRed}>✗ 不熟</Text>
-          </View>
-        )}
+          {/* 圖片 */}
+          <WordImage word={currentWord.word} meaning={currentWord.meaning} size={180} />
 
-        {currentWord && !isFlipped ? (
-          /* Front */
-          <View style={styles.cardFront}>
-            <WordImage word={currentWord.word} meaning={currentWord.meaning} size={120} />
-            <View style={styles.categoryRow}>
-              <View style={[styles.categoryBadge, { backgroundColor: visual.color + '30' }]}>
-                <Text style={[styles.categoryText, { color: visual.color }]}>{visual.label}</Text>
+          {/* 分類 + 等級 */}
+          <View style={styles.badgeRow}>
+            <View style={[styles.badge, { backgroundColor: visual.color + '25' }]}>
+              <Text style={[styles.badgeText, { color: visual.color }]}>{visual.emoji} {visual.label}</Text>
+            </View>
+            <View style={[styles.badge, { backgroundColor: COLORS.primary + '25' }]}>
+              <Text style={[styles.badgeText, { color: COLORS.primary }]}>Lv.{currentWord.level}</Text>
+            </View>
+          </View>
+
+          {/* 單字 */}
+          <Text style={styles.wordText}>{currentWord.word}</Text>
+          <Text style={styles.phoneticText}>{currentWord.phonetic}</Text>
+
+          {/* 發音按鈕 */}
+          <TouchableOpacity style={styles.speakBtn} onPress={speakWord}>
+            <Text style={styles.speakBtnText}>🔊</Text>
+          </TouchableOpacity>
+
+          {/* 中文意思（第一輪直接顯示，第二輪要翻牌） */}
+          {showMeaning ? (
+            <View style={styles.meaningSection}>
+              <View style={styles.divider} />
+              <Text style={styles.posText}>{currentWord.partOfSpeech}</Text>
+              <Text style={styles.meaningText}>{currentWord.meaning}</Text>
+              <View style={styles.exampleBox}>
+                <Text style={styles.exampleText}>{currentWord.example}</Text>
+                <Text style={styles.exampleMeaning}>{currentWord.exampleMeaning}</Text>
+                <TouchableOpacity onPress={speakExample}>
+                  <Text style={styles.listenExample}>🔊 聽例句</Text>
+                </TouchableOpacity>
               </View>
-              <Text style={styles.levelBadge}>Level {currentWord.level}</Text>
             </View>
-            <Text style={styles.wordText}>{currentWord.word}</Text>
-            <Text style={styles.phoneticText}>{currentWord.phonetic}</Text>
-            <Text style={styles.posText}>{currentWord.partOfSpeech}</Text>
-            <TouchableOpacity style={styles.speakBtn} onPress={speakWord}>
-              <Text style={styles.speakBtnText}>🔊 聽發音</Text>
-            </TouchableOpacity>
-            <Text style={styles.tapHint}>👆 點擊翻面看中文</Text>
-          </View>
-        ) : currentWord ? (
-          /* Back */
-          <View style={styles.cardBack}>
-            <Text style={styles.backEmoji}>{visual.emoji}</Text>
-            <Text style={styles.wordTextSmall}>{currentWord.word}</Text>
-            <Text style={styles.meaningText}>{currentWord.meaning}</Text>
-            <View style={styles.exampleBox}>
-              <Text style={styles.exampleLabel}>例句：</Text>
-              <Text style={styles.exampleText}>{currentWord.example}</Text>
-              <Text style={styles.exampleMeaning}>{currentWord.exampleMeaning}</Text>
-              <TouchableOpacity onPress={speakExample}>
-                <Text style={styles.speakExampleText}>🔊 聽例句</Text>
-              </TouchableOpacity>
+          ) : (
+            <View style={styles.meaningSection}>
+              <View style={styles.divider} />
+              <Text style={styles.flipHintText}>👆 點擊查看中文</Text>
             </View>
-            <Text style={styles.tapHint}>👆 點擊翻回正面</Text>
-          </View>
-        ) : null}
-      </Pressable>
+          )}
+        </View>
+      )}
 
-      {/* Action Buttons */}
+      {/* 底部按鈕 */}
       <View style={styles.actionRow}>
-        <TouchableOpacity style={[styles.actionBtn, styles.knowBtn]} onPress={handleKnow}>
+        <TouchableOpacity style={styles.knowBtn} onPress={handleKnow}>
           <Text style={styles.knowBtnText}>✓ 會了</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.actionBtn, styles.dontKnowBtn]} onPress={handleDontKnow}>
+        <TouchableOpacity style={styles.dontKnowBtn} onPress={handleDontKnow}>
           <Text style={styles.dontKnowBtnText}>✗ 不熟</Text>
         </TouchableOpacity>
       </View>
-
-      <Text style={styles.swipeHint}>點擊按鈕選擇「會了」或「不熟」</Text>
+      <Text style={styles.hintText}>← 左滑會了 ｜ 右滑不熟 →</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-    padding: SPACING.md,
-  },
-  centerContent: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  progressSection: { marginBottom: SPACING.sm },
-  progressBarBg: { height: 6, backgroundColor: COLORS.cardLight, borderRadius: 3, overflow: 'hidden' },
-  progressBarFill: { height: '100%', backgroundColor: COLORS.primary, borderRadius: 3 },
-  progressText: { fontSize: FONTS.small, color: COLORS.textSecondary, textAlign: 'center', marginTop: SPACING.xs },
-  miniStats: { flexDirection: 'row', justifyContent: 'center', marginBottom: SPACING.sm },
-  miniStat: { fontSize: FONTS.medium, fontWeight: 'bold', marginHorizontal: 12 },
+  container: { flex: 1, backgroundColor: COLORS.background, paddingHorizontal: 16, paddingTop: 8 },
+  centerContent: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+  titleText: { fontSize: 24, fontWeight: 'bold', color: COLORS.text, marginBottom: 8 },
+  subText: { fontSize: 16, color: COLORS.textSecondary },
+
+  // 進度
+  progressBar: { height: 4, backgroundColor: COLORS.cardLight, borderRadius: 2, overflow: 'hidden' },
+  progressFill: { height: '100%', backgroundColor: COLORS.primary, borderRadius: 2 },
+  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginVertical: 8 },
+  progressText: { fontSize: 13, color: COLORS.textSecondary },
+  cycleText: { fontSize: 13, color: COLORS.primary, fontWeight: '600' },
+  miniStats: { flexDirection: 'row' },
+
+  // 字卡
   card: {
     flex: 1,
     backgroundColor: COLORS.card,
-    borderRadius: RADIUS.xl,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: COLORS.border,
-    justifyContent: 'center',
     alignItems: 'center',
-    padding: SPACING.lg,
+    paddingVertical: 20,
+    paddingHorizontal: 24,
     overflow: 'hidden',
     cursor: 'pointer',
+    userSelect: 'none',
   },
-  cardSlideLeft: { opacity: 0.5, backgroundColor: 'rgba(6, 214, 160, 0.15)' },
-  cardSlideRight: { opacity: 0.5, backgroundColor: 'rgba(239, 71, 111, 0.15)' },
-  overlayLeft: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(6, 214, 160, 0.2)', zIndex: 10, borderRadius: RADIUS.xl },
-  overlayRight: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(239, 71, 111, 0.2)', zIndex: 10, borderRadius: RADIUS.xl },
-  overlayText: { fontSize: 42, fontWeight: 'bold', color: COLORS.success },
-  overlayTextRed: { fontSize: 42, fontWeight: 'bold', color: COLORS.danger },
-  cardFront: { alignItems: 'center' },
-  categoryRow: { flexDirection: 'row', alignItems: 'center', marginBottom: SPACING.md },
-  categoryBadge: { paddingHorizontal: SPACING.md, paddingVertical: SPACING.xs, borderRadius: RADIUS.xl, marginRight: 8 },
-  categoryText: { fontSize: FONTS.small, fontWeight: 'bold' },
-  levelBadge: { fontSize: FONTS.small, color: COLORS.primary, backgroundColor: COLORS.cardLight, paddingHorizontal: SPACING.md, paddingVertical: SPACING.xs, borderRadius: RADIUS.xl, overflow: 'hidden' },
-  wordText: { fontSize: 38, fontWeight: 'bold', color: COLORS.text, marginBottom: SPACING.sm, textAlign: 'center' },
-  phoneticText: { fontSize: FONTS.large, color: COLORS.textSecondary, marginBottom: SPACING.sm },
-  posText: { fontSize: FONTS.medium, color: COLORS.primary, marginBottom: SPACING.md },
-  speakBtn: { backgroundColor: COLORS.cardLight, paddingHorizontal: SPACING.lg, paddingVertical: SPACING.sm, borderRadius: RADIUS.xl, marginBottom: SPACING.md },
-  speakBtnText: { fontSize: FONTS.medium, color: COLORS.text },
-  tapHint: { fontSize: FONTS.small, color: COLORS.textSecondary },
-  cardBack: { alignItems: 'center', width: '100%' },
-  backEmoji: { fontSize: 44, marginBottom: SPACING.sm },
-  wordTextSmall: { fontSize: FONTS.xlarge, fontWeight: 'bold', color: COLORS.textSecondary, marginBottom: SPACING.sm },
-  meaningText: { fontSize: 32, fontWeight: 'bold', color: COLORS.text, marginBottom: SPACING.md, textAlign: 'center' },
-  exampleBox: { backgroundColor: COLORS.cardLight, borderRadius: RADIUS.md, padding: SPACING.md, width: '100%', marginBottom: SPACING.md },
-  exampleLabel: { fontSize: FONTS.small, color: COLORS.primary, marginBottom: SPACING.xs },
-  exampleText: { fontSize: FONTS.medium, color: COLORS.text, lineHeight: 24, marginBottom: SPACING.sm },
-  exampleMeaning: { fontSize: FONTS.medium, color: COLORS.textSecondary, lineHeight: 24 },
-  speakExampleText: { fontSize: FONTS.small, color: COLORS.primary, marginTop: SPACING.sm },
-  actionRow: { flexDirection: 'row', justifyContent: 'space-around', paddingVertical: SPACING.md },
-  actionBtn: { paddingHorizontal: 36, paddingVertical: 14, borderRadius: RADIUS.xl, minWidth: 130, alignItems: 'center' },
-  knowBtn: { backgroundColor: 'rgba(6, 214, 160, 0.2)', borderWidth: 2, borderColor: COLORS.success },
-  dontKnowBtn: { backgroundColor: 'rgba(239, 71, 111, 0.2)', borderWidth: 2, borderColor: COLORS.danger },
-  knowBtnText: { fontSize: FONTS.large, fontWeight: 'bold', color: COLORS.success },
-  dontKnowBtnText: { fontSize: FONTS.large, fontWeight: 'bold', color: COLORS.danger },
-  swipeHint: { textAlign: 'center', color: COLORS.textSecondary, fontSize: FONTS.small, paddingBottom: SPACING.sm },
-  emptyEmoji: { fontSize: 64, marginBottom: SPACING.md },
-  emptyTitle: { fontSize: FONTS.xlarge, fontWeight: 'bold', color: COLORS.text, marginBottom: SPACING.sm },
-  emptyText: { fontSize: FONTS.medium, color: COLORS.textSecondary, textAlign: 'center' },
-  completeEmoji: { fontSize: 72, marginBottom: SPACING.md },
-  completeTitle: { fontSize: FONTS.xlarge, fontWeight: 'bold', color: COLORS.text, marginBottom: SPACING.xl },
-  completeStats: { flexDirection: 'row', justifyContent: 'space-around', width: '100%', marginBottom: SPACING.xl },
-  completeStat: { alignItems: 'center' },
-  completeNum: { fontSize: 36, fontWeight: 'bold' },
-  completeLabel: { fontSize: FONTS.medium, color: COLORS.textSecondary, marginTop: SPACING.xs },
-  restartBtn: { backgroundColor: COLORS.primary, paddingHorizontal: SPACING.xl, paddingVertical: SPACING.md, borderRadius: RADIUS.xl },
-  restartBtnText: { fontSize: FONTS.large, fontWeight: 'bold', color: COLORS.text },
+  swipeOverlayLeft: { position: 'absolute', top: 20, left: 20, backgroundColor: 'rgba(6,214,160,0.9)', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 8, zIndex: 10 },
+  swipeOverlayRight: { position: 'absolute', top: 20, right: 20, backgroundColor: 'rgba(239,71,111,0.9)', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 8, zIndex: 10 },
+  swipeOverlayText: { fontSize: 18, fontWeight: 'bold', color: '#fff' },
+  swipeOverlayTextRed: { fontSize: 18, fontWeight: 'bold', color: '#fff' },
+
+  badgeRow: { flexDirection: 'row', marginBottom: 12 },
+  badge: { paddingHorizontal: 12, paddingVertical: 4, borderRadius: 20, marginHorizontal: 4 },
+  badgeText: { fontSize: 12, fontWeight: 'bold' },
+
+  wordText: { fontSize: 36, fontWeight: 'bold', color: COLORS.text, textAlign: 'center' },
+  phoneticText: { fontSize: 16, color: COLORS.textSecondary, marginTop: 4, marginBottom: 8 },
+
+  speakBtn: { backgroundColor: COLORS.cardLight, width: 44, height: 44, borderRadius: 22, justifyContent: 'center', alignItems: 'center', marginBottom: 8 },
+  speakBtnText: { fontSize: 20 },
+
+  meaningSection: { width: '100%', alignItems: 'center' },
+  divider: { width: 60, height: 2, backgroundColor: COLORS.border, borderRadius: 1, marginVertical: 12 },
+  posText: { fontSize: 13, color: COLORS.primary, marginBottom: 4 },
+  meaningText: { fontSize: 28, fontWeight: 'bold', color: COLORS.text, textAlign: 'center', marginBottom: 12 },
+  flipHintText: { fontSize: 15, color: COLORS.textSecondary },
+
+  exampleBox: { backgroundColor: COLORS.cardLight, borderRadius: 12, padding: 14, width: '100%' },
+  exampleText: { fontSize: 14, color: COLORS.text, lineHeight: 22 },
+  exampleMeaning: { fontSize: 14, color: COLORS.textSecondary, lineHeight: 22, marginTop: 4 },
+  listenExample: { fontSize: 13, color: COLORS.primary, marginTop: 8 },
+
+  // 按鈕
+  actionRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12 },
+  knowBtn: { flex: 1, marginRight: 6, backgroundColor: 'rgba(6,214,160,0.15)', borderWidth: 2, borderColor: COLORS.success, borderRadius: 16, paddingVertical: 14, alignItems: 'center' },
+  dontKnowBtn: { flex: 1, marginLeft: 6, backgroundColor: 'rgba(239,71,111,0.15)', borderWidth: 2, borderColor: COLORS.danger, borderRadius: 16, paddingVertical: 14, alignItems: 'center' },
+  knowBtnText: { fontSize: 18, fontWeight: 'bold', color: COLORS.success },
+  dontKnowBtnText: { fontSize: 18, fontWeight: 'bold', color: COLORS.danger },
+  hintText: { textAlign: 'center', color: COLORS.textSecondary, fontSize: 12, paddingBottom: 8 },
+
+  // 完成
+  statsRow: { flexDirection: 'row', justifyContent: 'space-around', width: '100%', marginVertical: 24 },
+  statItem: { alignItems: 'center' },
+  statNum: { fontSize: 36, fontWeight: 'bold' },
+  statLabel: { fontSize: 14, color: COLORS.textSecondary, marginTop: 4 },
+  primaryBtn: { backgroundColor: COLORS.primary, paddingHorizontal: 32, paddingVertical: 14, borderRadius: 20 },
+  primaryBtnText: { fontSize: 16, fontWeight: 'bold', color: '#fff' },
 });
