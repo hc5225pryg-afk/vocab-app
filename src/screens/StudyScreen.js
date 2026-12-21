@@ -47,6 +47,7 @@ function SoundIcon({ size = 22, color = '#666' }) {
 export default function StudyScreen({ route }) {
   const mode = route?.params?.mode || 'new';
   const level = route?.params?.level || null;
+  const exam = route?.params?.exam || null;
 
   const [words, setWords] = useState([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -66,14 +67,23 @@ export default function StudyScreen({ route }) {
     (async () => {
       let sel = [];
       const progress = await getProgress();
-      if (mode === 'level' && level) sel = toeicWords.filter(w => w.level === level);
-      else if (mode === 'review') {
+      if (mode === 'exam' && exam) {
+        sel = toeicWords.filter(w => w.exam === exam);
+      } else if (mode === 'level' && level) {
+        sel = toeicWords.filter(w => (!w.exam || w.exam === 'toeic') && w.level === level);
+      } else if (mode === 'review') {
         const ids = Object.keys(progress).filter(id => !progress[id].known).map(Number);
         sel = toeicWords.filter(w => ids.includes(w.id));
       } else {
         const ids = Object.keys(progress).map(Number);
         sel = toeicWords.filter(w => !ids.includes(w.id));
         if (!sel.length) sel = toeicWords;
+      }
+      // 過濾已學過的（新單字模式）
+      if (mode === 'new' || mode === 'exam') {
+        const studiedIds = Object.keys(progress).map(Number);
+        const unstudied = sel.filter(w => !studiedIds.includes(w.id));
+        if (unstudied.length > 0) sel = unstudied;
       }
       sel = sel.sort(() => Math.random() - 0.5).slice(0, 24);
       setWords(sel);

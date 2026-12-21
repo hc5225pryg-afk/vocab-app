@@ -134,10 +134,52 @@ export default function HomeScreen({ navigation }) {
         </TouchableOpacity>
       </View>
 
-      {/* Level Selection */}
-      <Text style={styles.sectionTitle}>分級學習</Text>
+      {/* Exam Selection */}
+      <Text style={styles.sectionTitle}>📋 考試分類</Text>
+
+      {/* KET */}
+      <TouchableOpacity
+        style={[styles.levelCard, { borderLeftWidth: 4, borderLeftColor: '#22c55e' }]}
+        onPress={() => navigation.navigate('學習', { mode: 'exam', exam: 'ket' })}
+      >
+        <View style={styles.levelInfo}>
+          <Text style={styles.levelLabel}>KET 劍橋 A2</Text>
+          <Text style={styles.levelDesc}>基礎日常英文（入門級）</Text>
+        </View>
+        <Text style={styles.levelCount}>{toeicWords.filter(w => w.exam === 'ket').length} 字</Text>
+        <Text style={styles.levelArrow}>›</Text>
+      </TouchableOpacity>
+
+      {/* PET */}
+      <TouchableOpacity
+        style={[styles.levelCard, { borderLeftWidth: 4, borderLeftColor: '#3b82f6' }]}
+        onPress={() => navigation.navigate('學習', { mode: 'exam', exam: 'pet' })}
+      >
+        <View style={styles.levelInfo}>
+          <Text style={styles.levelLabel}>PET 劍橋 B1</Text>
+          <Text style={styles.levelDesc}>中級一般英文</Text>
+        </View>
+        <Text style={styles.levelCount}>{toeicWords.filter(w => w.exam === 'pet').length} 字</Text>
+        <Text style={styles.levelArrow}>›</Text>
+      </TouchableOpacity>
+
+      {/* TOEIC */}
+      <TouchableOpacity
+        style={[styles.levelCard, { borderLeftWidth: 4, borderLeftColor: '#f59e0b' }]}
+        onPress={() => navigation.navigate('學習', { mode: 'exam', exam: 'toeic' })}
+      >
+        <View style={styles.levelInfo}>
+          <Text style={styles.levelLabel}>TOEIC 多益</Text>
+          <Text style={styles.levelDesc}>商務職場英文（400~800+分）</Text>
+        </View>
+        <Text style={styles.levelCount}>{toeicWords.filter(w => !w.exam || w.exam === 'toeic').length} 字</Text>
+        <Text style={styles.levelArrow}>›</Text>
+      </TouchableOpacity>
+
+      {/* TOEIC Level Selection */}
+      <Text style={styles.sectionTitle}>📊 TOEIC 分級</Text>
       {levels.map((item) => {
-        const levelWords = toeicWords.filter((w) => w.level === item.level);
+        const levelWords = toeicWords.filter((w) => (!w.exam || w.exam === 'toeic') && w.level === item.level);
         return (
           <TouchableOpacity
             key={item.level}

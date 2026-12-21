@@ -1,4 +1,4 @@
-// 3000 個 TOEIC 核心高頻單字 — 合併檔
+// 完整單字庫 — TOEIC 3000 + KET 300 + PET 300 = 3600 字
 import w1 from './toeicWords';
 import w2 from './toeicWords_201_400';
 import w3 from './toeicWords_401_600';
@@ -14,11 +14,22 @@ import w12 from './toeicWords_2201_2400';
 import w13 from './toeicWords_2401_2600';
 import w14 from './toeicWords_2601_2800';
 import w15 from './toeicWords_2801_3000';
+import ketWords from './ketWords';
+import petWords from './petWords';
 
-const allWords = [
+// TOEIC 單字加上 exam 標記
+const toeicAll = [
   ...w1, ...w2, ...w3, ...w4, ...w5,
   ...w6, ...w7, ...w8, ...w9, ...w10,
   ...w11, ...w12, ...w13, ...w14, ...w15,
-];
+].map(w => ({ ...w, exam: w.exam || 'toeic' }));
+
+const allWords = [...toeicAll, ...ketWords, ...petWords];
 
 export default allWords;
+
+// 分類匯出
+export const getWordsByExam = (exam) => allWords.filter(w => w.exam === exam);
+export const getToeicWords = () => toeicAll;
+export const getKetWords = () => ketWords;
+export const getPetWords = () => petWords;
