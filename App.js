@@ -2,8 +2,7 @@ import React from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { View, Text, StyleSheet } from 'react-native';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { View, Text, StyleSheet, Platform } from 'react-native';
 
 import HomeScreen from './src/screens/HomeScreen';
 import StudyScreen from './src/screens/StudyScreen';
@@ -34,7 +33,7 @@ function TabIcon({ name, focused }) {
 
 export default function App() {
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <View style={{ flex: 1 }}>
       <NavigationContainer
         theme={{
           dark: true,
@@ -108,7 +107,7 @@ export default function App() {
           />
         </Tab.Navigator>
       </NavigationContainer>
-    </GestureHandlerRootView>
+    </View>
   );
 }
 
