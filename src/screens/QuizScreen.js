@@ -11,7 +11,7 @@ import {
 import { speak } from '../utils/speech';
 import { COLORS, FONTS, SPACING, RADIUS } from '../styles/theme';
 import { saveProgress, updateDailyStats, getProgress } from '../utils/storage';
-import toeicWords from '../data/toeicWords';
+import toeicWords from '../data/allWords';
 
 const QUIZ_SIZE = 20;
 

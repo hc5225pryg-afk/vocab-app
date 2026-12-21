@@ -17,7 +17,7 @@ import {
   updateDailyStats,
   getProgress,
 } from '../utils/storage';
-import toeicWords from '../data/toeicWords';
+import toeicWords from '../data/allWords';
 
 export default function ReviewScreen({ navigation }) {
   const [reviewType, setReviewType] = useState(null); // null, 'daily', 'monthly'

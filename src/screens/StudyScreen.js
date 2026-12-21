@@ -11,7 +11,7 @@ import { speak } from '../utils/speech';
 import { getWordVisual } from '../utils/wordImages';
 import WordImage, { prefetchImages } from '../components/WordImage';
 import { saveProgress, getProgress, updateDailyStats } from '../utils/storage';
-import toeicWords from '../data/toeicWords';
+import toeicWords from '../data/allWords';
 
 const { width: SW, height: SH } = Dimensions.get('window');
 const SWIPE_THRESHOLD = 80;

@@ -16,7 +16,7 @@ import {
   getProgress,
   resetProgress,
 } from '../utils/storage';
-import toeicWords from '../data/toeicWords';
+import toeicWords from '../data/allWords';
 
 const { width } = Dimensions.get('window');
 

@@ -10,7 +10,7 @@ import {
 import { useFocusEffect } from '@react-navigation/native';
 import { COLORS, FONTS, SPACING, RADIUS } from '../styles/theme';
 import { getOverallStats, getDailyStats, getWordsForReview } from '../utils/storage';
-import toeicWords from '../data/toeicWords';
+import toeicWords from '../data/allWords';
 
 const { width } = Dimensions.get('window');
 
