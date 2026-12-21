@@ -4,8 +4,10 @@ import { getWordVisual } from '../utils/wordImages';
 
 const PIXABAY_KEY = '59300150-8db879cd29a86f7b041f2f5fc';
 
-// 記憶體快取，避免重複呼叫 API
+// 記憶體快取
 const imageCache = {};
+// 圖片預載入快取（瀏覽器會快取已載入的圖片）
+const preloadedImages = {};
 
 /**
  * 從 Pixabay 取得單字圖片 URL
@@ -19,15 +21,36 @@ async function fetchImageUrl(word) {
     const data = await res.json();
 
     if (data.hits && data.hits.length > 0) {
-      // 取第一張最相關的圖片
       const imgUrl = data.hits[0].webformatURL;
       imageCache[word] = imgUrl;
       return imgUrl;
     }
   } catch (e) {
-    console.log('Pixabay fetch error:', e);
+    console.log('Pixabay error:', e);
   }
+  imageCache[word] = 'NONE'; // 標記為無圖，避免重複呼叫
   return null;
+}
+
+/**
+ * 預先載入多個單字的圖片（在背景呼叫 API + 預載圖片）
+ * 在 StudyScreen 中呼叫，提前準備接下來的卡片
+ */
+export async function prefetchImages(words) {
+  for (const w of words) {
+    if (imageCache[w.word] && imageCache[w.word] !== 'NONE') continue;
+    if (imageCache[w.word] === 'NONE') continue;
+
+    const imgUrl = await fetchImageUrl(w.word);
+    // 在瀏覽器中預載圖片到快取
+    if (imgUrl && Platform.OS === 'web' && typeof window !== 'undefined') {
+      if (!preloadedImages[w.word]) {
+        const img = new window.Image();
+        img.src = imgUrl;
+        preloadedImages[w.word] = true;
+      }
+    }
+  }
 }
 
 const CATEGORY_BG = {
@@ -40,20 +63,28 @@ const CATEGORY_BG = {
 };
 
 export default function WordImage({ word, meaning, height = 220 }) {
-  const [imgUrl, setImgUrl] = useState(imageCache[word] || null);
+  const [imgUrl, setImgUrl] = useState(imageCache[word] && imageCache[word] !== 'NONE' ? imageCache[word] : null);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
   const visual = getWordVisual(word);
   const bgColor = CATEGORY_BG[visual.category] || '#e0e7ff';
 
   useEffect(() => {
-    setLoaded(false);
-    setError(false);
-
-    if (imageCache[word]) {
+    // 如果快取已有，直接用
+    if (imageCache[word] && imageCache[word] !== 'NONE') {
       setImgUrl(imageCache[word]);
+      setLoaded(false);
+      setError(false);
       return;
     }
+    if (imageCache[word] === 'NONE') {
+      setError(true);
+      return;
+    }
+
+    setLoaded(false);
+    setError(false);
+    setImgUrl(null);
 
     fetchImageUrl(word).then((url) => {
       if (url) {
@@ -65,7 +96,7 @@ export default function WordImage({ word, meaning, height = 220 }) {
   }, [word]);
 
   // 備用圖
-  if (error || (!imgUrl && !imageCache[word])) {
+  if (error) {
     return (
       <View style={[styles.fallback, { height, backgroundColor: bgColor }]}>
         <View style={[styles.circle1, { backgroundColor: visual.color + '20' }]} />
@@ -75,16 +106,16 @@ export default function WordImage({ word, meaning, height = 220 }) {
     );
   }
 
-  // 載入中
+  // 載入中（還沒拿到 URL）
   if (!imgUrl) {
     return (
-      <View style={[styles.loading, { height, backgroundColor: bgColor }]}>
+      <View style={[styles.loadingBox, { height, backgroundColor: bgColor }]}>
         <Text style={styles.loadingEmoji}>{visual.emoji}</Text>
       </View>
     );
   }
 
-  // Web: 用原生 img
+  // Web
   if (Platform.OS === 'web') {
     return (
       <View style={[styles.container, { height, backgroundColor: bgColor }]}>
@@ -131,7 +162,7 @@ export default function WordImage({ word, meaning, height = 220 }) {
 
 const styles = StyleSheet.create({
   container: { width: '100%', overflow: 'hidden' },
-  loading: { width: '100%', justifyContent: 'center', alignItems: 'center' },
+  loadingBox: { width: '100%', justifyContent: 'center', alignItems: 'center' },
   loadingOverlay: {
     position: 'absolute', top: 0, left: 0, right: 0,
     justifyContent: 'center', alignItems: 'center', zIndex: 1,

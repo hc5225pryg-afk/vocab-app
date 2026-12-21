@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import { speak } from '../utils/speech';
 import { getWordVisual } from '../utils/wordImages';
-import WordImage from '../components/WordImage';
+import WordImage, { prefetchImages } from '../components/WordImage';
 import { COLORS } from '../styles/theme';
 import { saveProgress, getProgress, updateDailyStats } from '../utils/storage';
 import toeicWords from '../data/toeicWords';
@@ -86,11 +86,15 @@ export default function StudyScreen({ route }) {
 
   const currentWord = words[currentIndex];
 
-  // 每換一張卡重置圖片狀態
+  // 預先載入接下來 5 張卡的圖片
   useEffect(() => {
+    if (words.length > 0) {
+      const upcoming = words.slice(currentIndex, currentIndex + 5);
+      prefetchImages(upcoming);
+    }
     setImgLoaded(false);
     setImgError(false);
-  }, [currentIndex]);
+  }, [currentIndex, words]);
 
   // 滑動
   const handlePointerDown = (e) => {
