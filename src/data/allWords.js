@@ -1,4 +1,5 @@
-// 完整單字庫 — TOEIC 3000 + KET 300 + PET 300 = 3600 字
+// 完整單字庫 — TOEIC 4620 + KET 300 + PET 300 = 5220 字
+// 原有 3000 字
 import w1 from './toeicWords';
 import w2 from './toeicWords_201_400';
 import w3 from './toeicWords_401_600';
@@ -14,6 +15,12 @@ import w12 from './toeicWords_2201_2400';
 import w13 from './toeicWords_2401_2600';
 import w14 from './toeicWords_2601_2800';
 import w15 from './toeicWords_2801_3000';
+// 新增批次
+import w16 from './toeicWords_3001_3700';
+import w17 from './toeicWords_4681_5400';
+import w18 from './toeicWords_5401_5500_part';
+import w19 from './toeicWords_6101_6500';
+// KET + PET
 import ketWords from './ketWords';
 import petWords from './petWords';
 
@@ -22,6 +29,7 @@ const toeicAll = [
   ...w1, ...w2, ...w3, ...w4, ...w5,
   ...w6, ...w7, ...w8, ...w9, ...w10,
   ...w11, ...w12, ...w13, ...w14, ...w15,
+  ...w16, ...w17, ...w18, ...w19,
 ].map(w => ({ ...w, exam: w.exam || 'toeic' }));
 
 const allWords = [...toeicAll, ...ketWords, ...petWords];
