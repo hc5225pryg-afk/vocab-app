@@ -1,5 +1,6 @@
-// 完整單字庫 — TOEIC 4620 + KET 300 + PET 300 = 5220 字
-// 原有 3000 字
+// 完整單字庫
+// TOEIC: 4,620 字 | KET: 1,500 字 | PET: 2,200 字 = 共 8,320 字
+// 原有 TOEIC 3000 字
 import w1 from './toeicWords';
 import w2 from './toeicWords_201_400';
 import w3 from './toeicWords_401_600';
@@ -15,16 +16,22 @@ import w12 from './toeicWords_2201_2400';
 import w13 from './toeicWords_2401_2600';
 import w14 from './toeicWords_2601_2800';
 import w15 from './toeicWords_2801_3000';
-// 新增批次
+// 新增 TOEIC 批次
 import w16 from './toeicWords_3001_3700';
 import w17 from './toeicWords_4681_5400';
 import w18 from './toeicWords_5401_5500_part';
 import w19 from './toeicWords_6101_6500';
-// KET + PET
-import ketWords from './ketWords';
-import petWords from './petWords';
+// KET A2（1,500 字）
+import ket1 from './ketWords';
+import ket2 from './ketWords_2';
+import ket3 from './ketWords_3';
+// PET B1（2,200 字）
+import pet1 from './petWords';
+import pet2 from './petWords_2';
+import pet3 from './petWords_3';
+import pet4 from './petWords_4';
 
-// TOEIC 單字加上 exam 標記
+// TOEIC
 const toeicAll = [
   ...w1, ...w2, ...w3, ...w4, ...w5,
   ...w6, ...w7, ...w8, ...w9, ...w10,
@@ -32,12 +39,17 @@ const toeicAll = [
   ...w16, ...w17, ...w18, ...w19,
 ].map(w => ({ ...w, exam: w.exam || 'toeic' }));
 
-const allWords = [...toeicAll, ...ketWords, ...petWords];
+// KET
+const ketAll = [...ket1, ...ket2, ...ket3];
+
+// PET
+const petAll = [...pet1, ...pet2, ...pet3, ...pet4];
+
+const allWords = [...toeicAll, ...ketAll, ...petAll];
 
 export default allWords;
 
-// 分類匯出
 export const getWordsByExam = (exam) => allWords.filter(w => w.exam === exam);
 export const getToeicWords = () => toeicAll;
-export const getKetWords = () => ketWords;
-export const getPetWords = () => petWords;
+export const getKetWords = () => ketAll;
+export const getPetWords = () => petAll;
